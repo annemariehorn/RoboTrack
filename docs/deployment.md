@@ -4,46 +4,66 @@ The public dashboard, https://robotrack.annemariehorn.com, runs on a small Linux
 
 ## One-time setup
 
-### 1. Create the server (Hetzner Cloud, about 10 minutes)
+You need a Linux server (Ubuntu 24.04, about 4 GB of RAM or more, x86 or ARM64) with a public IP. Two tested options:
+
+- **Option A — Oracle Cloud Always Free ($0).** An Ampere ARM server that is free indefinitely. Oracle requires a credit card at sign-up for identity verification. Free capacity is sometimes unavailable in busy regions, and Oracle may reclaim Always Free servers it considers idle (CPU, network and memory all under 20% for 7 days); measured on ARM64 in CI, the whole pipeline uses about 0.55 GB of RAM (Kafka about 370 MB), so with the operating system a 4 GB server sits at roughly 25% memory use, above that line. If Oracle ever emails an idle warning, stop the instance and edit its shape down to 3 GB.
+- **Option B — Hetzner Cloud (about €6/month).** Simplest and most predictable. Use it if Oracle sign-up or capacity fails.
+
+### Option A: create an Oracle Cloud Always Free server
+
+1. Sign up at https://www.oracle.com/cloud/free/. Choose the **home region** closest to you (it cannot be changed later).
+2. In the console: **Compute → Instances → Create instance**.
+   - **Image:** Change image → **Canonical Ubuntu 24.04**.
+   - **Shape:** Change shape → **Ampere** → **VM.Standard.A1.Flex**, **1 OCPU, 4 GB memory**. It should show *Always Free-eligible*.
+   - **Networking:** create a new virtual cloud network with a **public subnet**, and keep **Automatically assign public IPv4 address** on.
+   - **SSH keys:** choose **Generate a key pair for me** and **Save private key**.
+   - If you see *Out of capacity*, pick another availability domain or try again later.
+3. Open ports 80 and 443 in Oracle's network firewall: on the instance page, open the **subnet**, then its **security list** (the default one), and **Add Ingress Rules**: Source CIDR `0.0.0.0/0`, IP protocol **TCP**, destination port range `80,443`.
+4. Copy the instance's **public IP address**.
+5. Log in from a terminal on your laptop (the user is `ubuntu`):
+
+   ```bash
+   chmod 600 ~/Downloads/ssh-key-*.key
+   ssh -i ~/Downloads/ssh-key-*.key ubuntu@<server-ip>
+   ```
+
+The setup script also opens 80/443 in the firewall rules that Oracle's Ubuntu image ships with, so step 3 is the only console firewall change.
+
+### Option B: create a Hetzner Cloud server
 
 1. Sign up at https://www.hetzner.com/cloud and create a project.
-2. **Add Server** with these choices:
-   - **Location:** Nuremberg, Falkenstein or Helsinki. The lowest-cost plans are offered in the European locations; the extra ~0.1 s page latency from the US is not noticeable.
-   - **Image:** Ubuntu 24.04
-   - **Type:** Cost-Optimized, **CX23** (2 vCPU, 4 GB RAM, 40 GB disk). Confirm the monthly price shown before creating (about €6/month including the IPv4 address in December 2026).
-   - **Networking:** keep Public IPv4 on.
-   - **SSH key:** optional. Without one, Hetzner emails a root password.
-3. Create the server and copy its **IPv4 address**.
+2. **Add Server**: location **Nuremberg, Falkenstein or Helsinki** (lowest prices); image **Ubuntu 24.04**; type **Cost-Optimized CX23** (2 vCPU, 4 GB RAM, 40 GB disk; about €6/month including the IPv4 address in December 2026 — confirm the price shown); keep **Public IPv4** on. Without an SSH key, Hetzner emails a root password.
+3. Copy the **IPv4 address** and log in with `ssh root@<server-ip>`.
 
-### 2. Point the subdomain at the server (Wix)
+### Point the subdomain at the server (Wix)
 
 Go to the Domains page of your Wix account (https://manage.wix.com/account/domains), click the **Domain Actions** menu (⋯) next to annemariehorn.com and choose **Manage DNS Records**. In the **A (Host)** section click **+ Add Record** (click **Got it** if a warning appears) and enter:
 
 | Host name | Value | TTL |
 |---|---|---|
-| `robotrack` | the server's IPv4 address | 1 hour |
+| `robotrack` | the server's public IP address | 1 hour |
 
 Click **Save**, then **Save Changes**. This only adds `robotrack.annemariehorn.com`; the main website is unchanged. If the domain is registered elsewhere and only connected to Wix, add the same A record at that registrar instead.
 
-### 3. Run the setup command on the server
+### Run the setup command on the server
 
-From a terminal on your laptop, `ssh root@<server-ip>` (on first login Hetzner may ask you to change the emailed password), then paste:
+While logged in to the server, paste:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/annemariehorn/RoboTrack/main/deploy/vps/setup.sh | bash -s -- robotrack.annemariehorn.com
+curl -fsSL https://raw.githubusercontent.com/annemariehorn/RoboTrack/main/deploy/vps/setup.sh | sudo bash -s -- robotrack.annemariehorn.com
 ```
 
-The script installs Docker, enables a firewall (SSH, HTTP, HTTPS only), adds swap, clones the repository to `/opt/robotrack`, generates the database password in `/opt/robotrack/.env`, builds and starts every service, and installs the automatic-deployment timer. The first build takes about 5 minutes.
+The script installs Docker, opens only SSH, HTTP and HTTPS in the server firewall, adds swap, clones the repository to `/opt/robotrack`, generates the database password in `/opt/robotrack/.env`, builds and starts every service, and installs the automatic-deployment timer. The first build takes about 5–10 minutes. It prints the server's public IP and the dashboard address when done.
 
-### 4. Check it
+### Check it
 
-Open https://robotrack.annemariehorn.com. The certificate is issued automatically once the DNS record resolves, which can take a few minutes after adding it. The dashboard shows **LIVE** within about a minute of the pipeline starting.
+Open https://robotrack.annemariehorn.com. The HTTPS certificate is issued automatically once the DNS record resolves, which can take a few minutes after adding it. The dashboard shows **LIVE** within about a minute of the pipeline starting.
 
 ## Day-to-day
 
 - **Deploying changes:** push to `main`. After GitHub Actions passes, the server picks up the commit within 5 minutes. Nothing else to do.
-- **Force a redeploy:** `ssh root@<server-ip> /opt/robotrack/deploy/vps/update.sh --force`
-- **See what is running:** `cd /opt/robotrack && docker compose -f docker-compose.yml -f deploy/vps/compose.vps.yml ps`
+- **Force a redeploy:** on the server, `sudo /opt/robotrack/deploy/vps/update.sh --force`
+- **See what is running:** `cd /opt/robotrack && sudo docker compose -f docker-compose.yml -f deploy/vps/compose.vps.yml ps`
 - **Read logs:** add `logs --tail=100 producer` (or `storage`, `analytics`, `retention`, `caddy`) to the same command.
 - **Deployment history:** `journalctl -u robotrack-update --since today`
 - **Updates to Ubuntu:** run `apt update && apt upgrade` occasionally, or enable `unattended-upgrades`.
@@ -54,4 +74,4 @@ At the default rate the pipeline produces about 1 million events per day. The re
 
 ## Moving to another host
 
-Any Ubuntu server with about 4 GB of RAM works: run the same setup command there, then change the Wix A record to the new IP. The public URL stays the same. To stop paying for the Hetzner server, delete it in the Hetzner console.
+Any Ubuntu server with about 4 GB of RAM works: run the same setup command there, then change the Wix A record to the new IP. The public URL stays the same. Data restarts from zero on the new server. Delete the old server afterwards (on Hetzner this stops the charges).

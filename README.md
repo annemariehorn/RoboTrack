@@ -176,7 +176,7 @@ GitHub Actions repeats this on every push: it starts the Docker Compose stack, c
 
 ## Public deployment
 
-The live dashboard runs on a small Linux server (Hetzner Cloud, 2 vCPU / 4 GB) using the same `docker-compose.yml` as above, plus [deploy/vps/compose.vps.yml](deploy/vps/compose.vps.yml), which adds [Caddy](https://caddyserver.com/) as an HTTPS reverse proxy with an automatically renewed Let's Encrypt certificate. Caddy is the only service reachable from the internet; Kafka, PostgreSQL and the Streamlit port stay private, and a firewall allows only SSH, HTTP and HTTPS. The database password is generated on the server and never committed.
+The live dashboard runs on a small Linux server (x86 or ARM64; tested on both in CI) using the same `docker-compose.yml` as above, plus [deploy/vps/compose.vps.yml](deploy/vps/compose.vps.yml), which adds [Caddy](https://caddyserver.com/) as an HTTPS reverse proxy with an automatically renewed Let's Encrypt certificate. Caddy is the only service reachable from the internet; Kafka, PostgreSQL and the Streamlit port stay private, and a firewall allows only SSH, HTTP and HTTPS. The database password is generated on the server and never committed.
 
 - **Always on:** every container restarts automatically, including after a server reboot.
 - **Bounded storage:** a retention service prunes raw and derived rows older than 14 days (`RETENTION_DAYS`) and records how many it removed, so the dashboard's *Events streamed* figure keeps counting all events since the pipeline started. Kafka keeps 24 hours of messages, and container logs are size-capped.
