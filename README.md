@@ -7,6 +7,14 @@ RoboTrack is an end-to-end data engineering project for IDS 706 at Duke Universi
 
 The engineering use case is condition monitoring: an engineer can see how joint motion, mechanical load, temperature and vibration evolve and identify sustained abnormal vibration. All readings are synthetic; this is a demonstration, not a certified safety or maintenance system.
 
+## The story
+
+A factory runs four six-axis robotic arms around the clock: one picks and places parts, one does precision assembly, one packages product and one moves material. Each arm has six motorized joints, and every joint reports its position, speed, torque, motor temperature, vibration and power draw every two seconds.
+
+Robots rarely fail without warning. A wearing bearing vibrates a little more each day; an overloaded joint runs hot. Caught early, that is a scheduled part swap. Missed, it is an unplanned line stoppage. The difficulty is that "normal" vibration changes constantly with how fast and how hard each joint is working, so a fixed alarm threshold either misses early wear or raises false alarms all day.
+
+RoboTrack treats every joint reading as an event. Readings flow through Kafka so that independent services (one that archives raw telemetry, one that computes health metrics and anomaly scores) each read the full stream at their own pace without slowing the robots' data down. A live dashboard shows maintenance engineers the fleet at a glance and lets them drill into any joint. In the simulation, ROBOT-03's shoulder joint (J2) develops a bearing fault every six minutes and ROBOT-04's elbow (J3) is briefly overloaded; the sequential model flags both within seconds while ignoring normal changes in load.
+
 ## Architecture
 
 ```mermaid
@@ -21,8 +29,12 @@ flowchart TD
         Raw
         Derived
     end
+    Retention[Retention service] -.->|prunes rows older than 14 days| Raw
+    Retention -.-> Derived
     Raw --> Dashboard[Streamlit dashboard]
     Derived --> Dashboard
+    Dashboard --> Caddy[Caddy HTTPS proxy]
+    Caddy --> Viewer([robotrack.annemariehorn.com])
 ```
 
 **Message key:** Each Kafka record is keyed by `robot_id` so events from a robot are assigned to the same partition and maintain relative order within that partition, preserving each joint's temporal sequence. Different robots may share a partition. The topic has four partitions; the two consumers have different group IDs so both independently receive the full stream.

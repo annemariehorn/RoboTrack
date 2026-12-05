@@ -65,8 +65,8 @@ Open https://robotrack.annemariehorn.com. The HTTPS certificate is issued automa
 - **Force a redeploy:** on the server, `sudo /opt/robotrack/deploy/vps/update.sh --force`
 - **See what is running:** `cd /opt/robotrack && sudo docker compose -f docker-compose.yml -f deploy/vps/compose.vps.yml ps`
 - **Read logs:** add `logs --tail=100 producer` (or `storage`, `analytics`, `retention`, `caddy`) to the same command.
-- **Deployment history:** `journalctl -u robotrack-update --since today`
-- **Updates to Ubuntu:** run `apt update && apt upgrade` occasionally, or enable `unattended-upgrades`.
+- **Deployment history:** `sudo journalctl -u robotrack-update --since today`
+- **Updates to Ubuntu:** run `sudo apt update && sudo apt upgrade` occasionally, or enable `unattended-upgrades`.
 
 ## Storage
 
