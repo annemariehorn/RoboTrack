@@ -1,0 +1,28 @@
+name: RoboTrack tests
+on: [push, pull_request]
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -q
+      - run: python -m scripts.evaluate
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate ephemeral database password
+        run: echo "POSTGRES_PASSWORD=$(openssl rand -hex 18)" > .env
+      - run: docker compose up -d --build
+      - run: docker compose exec -T analytics python -m scripts.verify_pipeline --seconds 305
+      - run: docker compose exec -T dashboard python -m scripts.check_dashboard
+      - run: curl --fail --retry 10 --retry-delay 2 http://localhost:8501/_stcore/health
+      - if: always()
+        run: docker compose logs --tail=100
+      - if: always()
+        run: docker compose down -v
