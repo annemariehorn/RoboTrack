@@ -56,24 +56,38 @@ def style(fig, y_title):
     return fig
 
 
+@st.cache_data(ttl=4, show_spinner=False)
+def stored_events():
+    """Exact row count, shared by all viewers and refreshed at most every 4 s."""
+    with connect_db() as db:
+        return db.execute("SELECT count(*) AS n FROM robot_telemetry").fetchone()["n"]
+
+
 @st.fragment(run_every=2)
 def live():
     try:
         with connect_db() as db:
             summary = db.execute("""
-                SELECT count(*) AS total, max(timestamp) AS latest
-                FROM robot_telemetry
+                SELECT (SELECT max(timestamp) FROM robot_telemetry) AS latest,
+                       (SELECT max(timestamp) FROM robot_analytics) AS latest_derived
             """).fetchone()
+            summary["total"] = stored_events()
+            # Latest reading per joint, scanning only the newest 30 s so the
+            # query stays fast after days of continuous streaming.
             fleet = frame(db, """
                 SELECT DISTINCT ON (robot_id, joint_id) robot_id, joint_id, timestamp,
                     motor_temperature_c, torque_nm, power_w, vibration_mm_s
-                FROM robot_telemetry ORDER BY robot_id, joint_id, timestamp DESC
-            """)
+                FROM robot_telemetry
+                WHERE timestamp >= %s::timestamptz - interval '30 seconds'
+                ORDER BY robot_id, joint_id, timestamp DESC
+            """, (summary["latest"],))
             states = frame(db, """
                 SELECT DISTINCT ON (robot_id, joint_id) robot_id, joint_id, timestamp,
                     anomaly, anomaly_score, model_count
-                FROM robot_analytics ORDER BY robot_id, joint_id, timestamp DESC
-            """)
+                FROM robot_analytics
+                WHERE timestamp >= %s::timestamptz - interval '30 seconds'
+                ORDER BY robot_id, joint_id, timestamp DESC
+            """, (summary["latest_derived"],))
             telemetry = frame(db, """
                 SELECT timestamp, joint_id, position_deg, velocity_deg_s, torque_nm, motor_temperature_c,
                        vibration_mm_s, power_w, simulated_fault
@@ -92,7 +106,7 @@ def live():
         st.error("Unable to read PostgreSQL. Check that the database and pipeline services are running.")
         return
 
-    if fleet.empty:
+    if fleet.empty or summary["latest"] is None:
         st.info("Waiting for the first Kafka events to reach PostgreSQL...")
         return
 

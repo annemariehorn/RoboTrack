@@ -1,25 +1,33 @@
 # Deploy RoboTrack
 
-The project is designed for a Linux VM or a container platform that supports a continuously running multi-container stack, persistent disks, and private networking. The public URL must reach the actual Streamlit application and both Kafka consumers must continue operating even if no browser is open.
+The public dashboard runs on a free Hugging Face Space, a hosted container with a public URL. The Space runs the whole pipeline (Kafka, PostgreSQL, the producer, both consumers and Streamlit), so the stream keeps running whether or not anyone has the page open.
 
-## Single-VM deployment
+## One-time setup (about 5 minutes)
 
-This is the simplest architecture for the assignment: one VM with Docker Compose, approximately 4 GB RAM or more, a persistent disk, and a public address. A public hostname with HTTPS is recommended for the portfolio. A provider's free credits may cover some or all charges; confirm limits and costs before provisioning.
+1. Create a free account at https://huggingface.co/join. No credit card is needed.
+2. Create an access token at https://huggingface.co/settings/tokens. Choose **Write** access. Copy it; it is shown once.
+3. In the GitHub repository, open **Settings → Secrets and variables → Actions**.
+   - **Secrets** tab → **New repository secret**: name `HF_TOKEN`, value = the token.
+   - **Variables** tab → **New repository variable**: name `HF_SPACE`, value = `<your-hf-username>/robotrack`.
+4. Open the **Actions** tab → **Deploy dashboard to Hugging Face** → **Run workflow**. The workflow creates the public Space if it does not exist and uploads the code.
+5. Open `https://huggingface.co/spaces/<your-hf-username>/robotrack`. The first build takes about 5 minutes; the **Logs** button shows build and runtime output, with each service's lines prefixed by its name (`[producer]`, `[storage]`, `[analytics]`, `[kafka]`, `[dashboard]`).
+6. When the dashboard shows **LIVE**, copy the direct app URL, `https://<your-hf-username>-robotrack.hf.space`, and put it at the top of `README.md` and in the Canvas submission.
 
-1. Provision an Ubuntu Linux VM and install Docker Engine with its Compose plugin using Docker's official installation guide: https://docs.docker.com/engine/install/ubuntu/
-2. Clone the repository onto the VM and create the private .env with a generated password, as in the README. Do not upload .env to GitHub.
-3. Start services with `docker compose up --build -d`.
-4. Verify `docker compose ps` and `docker compose exec -T analytics python -m scripts.verify_pipeline`.
-5. Allow inbound access to TCP 8501 for the public dashboard (or place an HTTPS reverse proxy in front of Streamlit). Kafka and PostgreSQL are **not** mapped to public host ports. Restrict administrative access to trusted IPs or the provider's secure console. Do not expose shell/database credentials.
-6. Open the public URL from an external browser and check that the event total and derived charts grow without manual reload. Add the exact verified URL at the top of README.md.
-7. Keep the VM running through grading. For a portfolio, consider a stable DNS name, HTTPS, budget alerts, and automated retention before keeping it continuously online.
+After setup, every push to `main` that passes the tests redeploys automatically.
 
-## Streamlit Community Cloud caveat
+## How the Space runs the pipeline
 
-Deploying only the dashboard through a frontend host is insufficient. The Kafka broker, simulation producer, two consumers and PostgreSQL need always-on infrastructure reachable by Streamlit. Do not run a private simulation inside the public dashboard as a substitute for Kafka.
+- [deploy/space/Dockerfile](../deploy/space/Dockerfile) installs Java, PostgreSQL and the Python dependencies and copies Kafka 3.9.1 from the official `apache/kafka` image.
+- [deploy/space/start.sh](../deploy/space/start.sh) starts PostgreSQL and creates the schema, starts Streamlit on port 7860, starts a single-node KRaft Kafka broker, creates the 4-partition `robot-telemetry` topic, and then starts the storage consumer, analytics consumer and producer. Each service restarts automatically if it exits.
+- Kafka (9092/9093) and PostgreSQL (5432) listen only on `127.0.0.1` inside the container. A random database password is generated at first start.
+- The `space-image` job in the test workflow builds this image, runs it, and checks that both tables grow for two minutes and that the dashboard renders.
 
-## Cost and disk maintenance
+## Limits of the free Space
 
-At the default rate, the pipeline creates about 1,036,800 rows per day in each table. Kafka retains records for 24h by default; PostgreSQL retains all written events. Check disk capacity periodically and configure retention based on deployment requirements. Do not delete data before demonstrating the assignment. For a long-running public demonstration, consider a larger sampling interval, time-partitioned tables and automated removal of old partitions. Keep sufficient history for the 20-sample processing window.
+- **Sleep:** a free Space sleeps after 48 hours with no visitors. Opening the URL wakes it (about 1–2 minutes), and the stream starts again from an empty database. Visit it shortly before grading or a demo to be sure it is awake.
+- **Storage is temporary:** data is lost when the Space restarts. That is acceptable for a live demonstration; the README's recorded runs and `docs/` hold the evidence.
+- **Resources:** the free tier (2 vCPU, 16 GB RAM) comfortably handles the default 12 events/s.
 
-When updating the application, pull the new code, then run `docker compose up --build -d`. Do not remove the named data volumes unless intentionally resetting the demo.
+## Alternative: a VM with Docker Compose
+
+Any Linux VM with Docker and about 4 GB RAM can run `docker compose up --build -d` from the README and expose port 8501 (preferably behind HTTPS). Keep Kafka and PostgreSQL off public ports. At the default rate the pipeline stores about 1 million rows per table per day, so plan disk space for a long-running demo.

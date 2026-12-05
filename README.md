@@ -1,7 +1,7 @@
 # RoboTrack
 ### Real-time industrial robot monitoring and sequential anomaly detection
 
-**Live dashboard:** Deployment pending — this line will be replaced with the verified public URL.
+**Live dashboard:** _URL added after the first Hugging Face deployment (see [Public deployment](#public-deployment))._
 
 RoboTrack is an end-to-end data engineering project for IDS 706 at Duke University. It models joint-level telemetry from four industrial robotic arms, streams each measurement through Apache Kafka, stores raw and derived measurements in PostgreSQL, and presents live fleet diagnostics through Streamlit.
 
@@ -126,6 +126,8 @@ The database-backed Streamlit application refreshes automatically every two seco
 - Recent raw events and persisted derived metrics.
 - Explicit stale-data and database-unavailable states rather than invented readings.
 
+Dashboard queries only scan the newest 30 seconds of each table for the live status cards, and the total row count is computed at most every 4 seconds and shared by all viewers, so the page stays responsive after millions of stored events.
+
 ## Sequential modeling extension
 
 The model is a causal load-adjusted EWMA predictor with one-sided CUSUM residual detection. For event t with measured vibration v, velocity magnitude u, and torque magnitude T:
@@ -170,11 +172,15 @@ The tests cover schema/identity, physics-inspired power consistency, simulated s
 
 The first local integration run used actual Apache Kafka 3.9.1, PostgreSQL 16.2, both consumers and Streamlit 1.42.2. Both tables grew from 168 to 3,840 rows over **305.01 seconds** (3,672 new records in each table); every sampled checkpoint showed matching event IDs across the tables. The run ended with 76 flagged observations, and the Streamlit test harness confirmed five metrics and six charts without exceptions. See [the timestamped integration log](docs/integration-run.jsonl).
 
-The runtime was tested natively because this development environment did not provide a Docker daemon. The Compose configuration is supplied for reproducibility; its independent Docker-based CI check is still to be verified.
+GitHub Actions repeats this on every push: it starts the Docker Compose stack, checks that both tables keep growing for 305 seconds, and renders the dashboard against the live tables. A second job builds and runs the all-in-one image used for the public deployment and runs the same checks against it.
 
 ## Public deployment
 
-See [docs/deployment.md](docs/deployment.md). Only the Streamlit service needs to be accessible from the internet. Kafka and PostgreSQL must remain private. Hosting an isolated Streamlit application without the background pipeline does not satisfy the live-streaming requirement.
+The public dashboard runs on a free [Hugging Face Space](https://huggingface.co/docs/hub/spaces-sdks-docker). A Space hosts one container, so [deploy/space/Dockerfile](deploy/space/Dockerfile) packages the same services as `docker-compose.yml` (Kafka, PostgreSQL, producer, both consumers and Streamlit), and [deploy/space/start.sh](deploy/space/start.sh) starts them in order and restarts any service that exits. Kafka and PostgreSQL listen only inside the container; the dashboard is the only public port. The database password is generated inside the container at first start and is never stored in the repository.
+
+Deployment is automatic: after the test workflow passes on `main`, [deploy-space.yml](.github/workflows/deploy-space.yml) uploads the code to the Space, which rebuilds and restarts. One-time setup is in [docs/deployment.md](docs/deployment.md).
+
+A free Space sleeps after 48 hours without visitors. Opening the URL wakes it; the pipeline then starts a fresh stream, and new events appear within about a minute.
 
 ## Project files
 
@@ -186,8 +192,9 @@ scripts/evaluate.py      Reproducible model evaluation
 scripts/verify_pipeline.py  Five-minute integration verification
 tests/                   Unit tests
 docker-compose.yml       Apache Kafka, PostgreSQL, producer, consumers, dashboard
+deploy/space/             All-in-one image and start script for the public Hugging Face Space
 docs/                    Deployment and evaluation evidence
-.github/workflows/ci.yml Automated unit and integration tests
+.github/workflows/       Tests (unit, Compose integration, Space image) and automatic deployment
 ```
 
 ## Outcome and limitations

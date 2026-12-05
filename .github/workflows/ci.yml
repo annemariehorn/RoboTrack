@@ -26,3 +26,21 @@ jobs:
         run: docker compose logs --tail=100
       - if: always()
         run: docker compose down -v
+  space-image:
+    # Builds and runs the exact all-in-one image that the Hugging Face Space uses.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f deploy/space/Dockerfile -t robotrack-space .
+      - run: docker run -d --name space -p 7860:7860 robotrack-space
+      - name: Dashboard answers on the Space port
+        run: curl --fail --retry 60 --retry-delay 2 --retry-all-errors http://localhost:7860/_stcore/health
+      - name: Stream grows in both tables for two minutes
+        run: docker exec space bash -c 'POSTGRES_PASSWORD=$(cat ~/data/.pg-password) python -m scripts.verify_pipeline --seconds 120'
+      - name: Dashboard renders KPIs and charts from live data
+        run: docker exec space bash -c 'POSTGRES_PASSWORD=$(cat ~/data/.pg-password) python -m scripts.check_dashboard'
+      - if: always()
+        run: docker logs --tail=150 space
+      - if: always()
+        run: docker rm -f space
