@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Deploy the newest commit on main whose GitHub Actions tests passed.
+# Runs every 5 minutes from robotrack-update.timer (installed by setup.sh).
+# Usage: update.sh            deploy only if a newer tested commit exists
+#        update.sh --force    rebuild and restart even if nothing changed
+#
+# Everything runs inside main(), so bash has read the whole script before
+# git replaces this file with a newer version.
+main() {
+  set -euo pipefail
+  cd "$(dirname "$0")/../.."
+  local repo api sha current
+  repo=$(git remote get-url origin | sed -E 's#(https://github.com/|git@github.com:)##; s#\.git$##')
+  api="https://api.github.com/repos/$repo/actions/workflows/ci.yml/runs?branch=main&status=success&per_page=1"
+  sha=$(curl -fsS --max-time 20 "$api" | python3 -c \
+    'import json, sys; runs = json.load(sys.stdin)["workflow_runs"]; print(runs[0]["head_sha"] if runs else "")')
+  if [ -z "$sha" ]; then
+    echo "No passing test run on main yet; nothing to deploy."
+    return 0
+  fi
+  current=$(git rev-parse HEAD)
+  if [ "$sha" = "$current" ] && [ "${1:-}" != "--force" ]; then
+    return 0
+  fi
+  git fetch --quiet origin main
+  if ! git merge-base --is-ancestor "$sha" origin/main; then
+    echo "Tested commit $sha is not on main; skipping." >&2
+    return 1
+  fi
+  git reset --quiet --hard "$sha"
+  echo "Deploying $sha (was $current)"
+  docker compose -f docker-compose.yml -f deploy/vps/compose.vps.yml up -d --build --remove-orphans
+  docker image prune -f > /dev/null
+  echo "Deployed $sha"
+}
+main "$@"
+exit

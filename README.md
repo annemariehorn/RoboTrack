@@ -1,7 +1,7 @@
 # RoboTrack
 ### Real-time industrial robot monitoring and sequential anomaly detection
 
-**Live dashboard:** _URL added after the first Hugging Face deployment (see [Public deployment](#public-deployment))._
+**Live dashboard:** https://robotrack.annemariehorn.com
 
 RoboTrack is an end-to-end data engineering project for IDS 706 at Duke University. It models joint-level telemetry from four industrial robotic arms, streams each measurement through Apache Kafka, stores raw and derived measurements in PostgreSQL, and presents live fleet diagnostics through Streamlit.
 
@@ -119,7 +119,7 @@ The primary key also makes analytics retry-safe. Model state is persisted alongs
 
 The database-backed Streamlit application refreshes automatically every two seconds using a Streamlit fragment. It displays:
 
-- Five summary numbers: stored events, active robots, mean motor temperature, total estimated fleet power, and current flagged joints.
+- Five summary numbers: events streamed (all time), active robots, mean motor temperature, total estimated fleet power, and current flagged joints.
 - Four robot cards with health, activity and calibration status.
 - Interactive robot, joint and time-window selectors.
 - Six charts: temperature plus rolling mean, joint position, torque by joint, raw vibration plus rolling RMS, predicted versus observed vibration, and cumulative anomaly score.
@@ -172,31 +172,33 @@ The tests cover schema/identity, physics-inspired power consistency, simulated s
 
 The first local integration run used actual Apache Kafka 3.9.1, PostgreSQL 16.2, both consumers and Streamlit 1.42.2. Both tables grew from 168 to 3,840 rows over **305.01 seconds** (3,672 new records in each table); every sampled checkpoint showed matching event IDs across the tables. The run ended with 76 flagged observations, and the Streamlit test harness confirmed five metrics and six charts without exceptions. See [the timestamped integration log](docs/integration-run.jsonl).
 
-GitHub Actions repeats this on every push: it starts the Docker Compose stack, checks that both tables keep growing for 305 seconds, and renders the dashboard against the live tables. A second job builds and runs the all-in-one image used for the public deployment and runs the same checks against it.
+GitHub Actions repeats this on every push: it starts the Docker Compose stack, checks that both tables keep growing for 305 seconds, and renders the dashboard against the live tables. It also checks that the public-server configuration exposes only the HTTPS proxy and that the retention service is running.
 
 ## Public deployment
 
-The public dashboard runs on a free [Hugging Face Space](https://huggingface.co/docs/hub/spaces-sdks-docker). A Space hosts one container, so [deploy/space/Dockerfile](deploy/space/Dockerfile) packages the same services as `docker-compose.yml` (Kafka, PostgreSQL, producer, both consumers and Streamlit), and [deploy/space/start.sh](deploy/space/start.sh) starts them in order and restarts any service that exits. Kafka and PostgreSQL listen only inside the container; the dashboard is the only public port. The database password is generated inside the container at first start and is never stored in the repository.
+The live dashboard runs on a small Linux server (Hetzner Cloud, 2 vCPU / 4 GB) using the same `docker-compose.yml` as above, plus [deploy/vps/compose.vps.yml](deploy/vps/compose.vps.yml), which adds [Caddy](https://caddyserver.com/) as an HTTPS reverse proxy with an automatically renewed Let's Encrypt certificate. Caddy is the only service reachable from the internet; Kafka, PostgreSQL and the Streamlit port stay private, and a firewall allows only SSH, HTTP and HTTPS. The database password is generated on the server and never committed.
 
-Deployment is automatic: after the test workflow passes on `main`, [deploy-space.yml](.github/workflows/deploy-space.yml) uploads the code to the Space, which rebuilds and restarts. One-time setup is in [docs/deployment.md](docs/deployment.md).
+- **Always on:** every container restarts automatically, including after a server reboot.
+- **Bounded storage:** a retention service prunes raw and derived rows older than 14 days (`RETENTION_DAYS`) and records how many it removed, so the dashboard's *Events streamed* figure keeps counting all events since the pipeline started. Kafka keeps 24 hours of messages, and container logs are size-capped.
+- **Continuous deployment:** every 5 minutes the server asks GitHub for the newest commit on `main` whose tests passed and deploys it if it is new ([deploy/vps/update.sh](deploy/vps/update.sh)). No deployment keys are stored in GitHub, and the server accepts no inbound deploy connections.
 
-A free Space sleeps after 48 hours without visitors. Opening the URL wakes it; the pipeline then starts a fresh stream, and new events appear within about a minute.
+Server setup is one command ([deploy/vps/setup.sh](deploy/vps/setup.sh)); step-by-step instructions are in [docs/deployment.md](docs/deployment.md).
 
 ## Project files
 
 ```text
-robotrack/                Generator, Kafka producer, two consumers, analytics model
+robotrack/                Generator, Kafka producer, two consumers, analytics model, retention
 database/init.sql        Typed PostgreSQL schema and indexes
 dashboard/app.py         Streamlit application
 scripts/evaluate.py      Reproducible model evaluation
 scripts/verify_pipeline.py  Five-minute integration verification
 tests/                   Unit tests
 docker-compose.yml       Apache Kafka, PostgreSQL, producer, consumers, dashboard
-deploy/space/             All-in-one image and start script for the public Hugging Face Space
+deploy/vps/              Public-server setup, HTTPS proxy and automatic deployment
 docs/                    Deployment and evaluation evidence
-.github/workflows/       Tests (unit, Compose integration, Space image) and automatic deployment
+.github/workflows/       Unit and Docker Compose integration tests
 ```
 
 ## Outcome and limitations
 
-RoboTrack demonstrates a full event-driven path from synthetic industrial joint readings to a database-backed monitoring interface, incorporating persisted real-time metrics and sequential anomaly detection. It is a small-scale single-broker demonstration, not a high-availability architecture. Long-running deployment requires a disk-retention policy, monitoring, and workload sizing. Solid next steps include calibration with real vibration data, supervised evaluation on previously unseen fault regimes, TLS for the public dashboard and horizontally scalable infrastructure.
+RoboTrack demonstrates a full event-driven path from synthetic industrial joint readings to a database-backed monitoring interface, incorporating persisted real-time metrics and sequential anomaly detection. It runs continuously on a public HTTPS server with bounded storage and automatic deployment of tested commits. It is still a small-scale single-broker system, not a high-availability architecture: one server failure takes the dashboard offline until it restarts. Solid next steps include calibration with real vibration data, supervised evaluation on previously unseen fault regimes, uptime monitoring and a replicated Kafka cluster.

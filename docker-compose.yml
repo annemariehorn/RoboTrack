@@ -1,7 +1,14 @@
 name: robotrack
+x-logging: &logging
+  # Cap container logs so a long-running deployment cannot fill the disk.
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
 x-app: &app
   build: .
   restart: unless-stopped
+  logging: *logging
   environment:
     KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     POSTGRES_HOST: postgres
@@ -10,6 +17,7 @@ x-app: &app
     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Create .env with a unique POSTGRES_PASSWORD}
     EVENT_INTERVAL_SECONDS: ${EVENT_INTERVAL_SECONDS:-2}
     SIMULATION_SEED: ${SIMULATION_SEED:-706}
+    RETENTION_DAYS: ${RETENTION_DAYS:-14}
   depends_on:
     postgres:
       condition: service_healthy
@@ -19,6 +27,7 @@ services:
   kafka:
     image: apache/kafka:3.9.1
     restart: unless-stopped
+    logging: *logging
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
@@ -54,6 +63,7 @@ services:
   postgres:
     image: postgres:16
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: robotrack
       POSTGRES_DB: robotrack
@@ -75,6 +85,9 @@ services:
   analytics:
     <<: *app
     command: ["python", "-m", "robotrack.analytics_consumer"]
+  retention:
+    <<: *app
+    command: ["python", "-m", "robotrack.retention"]
   dashboard:
     <<: *app
     command: ["streamlit", "run", "dashboard/app.py", "--server.address=0.0.0.0"]

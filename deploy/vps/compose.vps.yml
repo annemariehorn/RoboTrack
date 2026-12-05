@@ -1,0 +1,29 @@
+# Public-server overlay. Use together with the main file:
+#   docker compose -f docker-compose.yml -f deploy/vps/compose.vps.yml up -d --build
+# Caddy terminates HTTPS (free, auto-renewed Let's Encrypt certificate) and is
+# the only service reachable from the internet. Kafka and PostgreSQL stay private.
+services:
+  dashboard:
+    ports: !reset []
+  caddy:
+    image: caddy:2.8
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?Set SITE_ADDRESS in .env, e.g. robotrack.example.com}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/vps/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - dashboard
+volumes:
+  caddy-data:
+  caddy-config:

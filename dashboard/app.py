@@ -57,10 +57,19 @@ def style(fig, y_title):
 
 
 @st.cache_data(ttl=4, show_spinner=False)
-def stored_events():
-    """Exact row count, shared by all viewers and refreshed at most every 4 s."""
+def event_counts():
+    """(rows stored now, all-time events), shared by all viewers, at most every 4 s.
+
+    All-time = stored rows + rows the retention service has pruned.
+    """
     with connect_db() as db:
-        return db.execute("SELECT count(*) AS n FROM robot_telemetry").fetchone()["n"]
+        stored = db.execute("SELECT count(*) AS n FROM robot_telemetry").fetchone()["n"]
+        pruned = 0
+        if db.execute("SELECT to_regclass('pipeline_totals') IS NOT NULL AS ok").fetchone()["ok"]:
+            pruned = db.execute(
+                "SELECT coalesce(sum(pruned_telemetry), 0) AS n FROM pipeline_totals"
+            ).fetchone()["n"]
+        return int(stored), int(stored + pruned)
 
 
 @st.fragment(run_every=2)
@@ -71,7 +80,7 @@ def live():
                 SELECT (SELECT max(timestamp) FROM robot_telemetry) AS latest,
                        (SELECT max(timestamp) FROM robot_analytics) AS latest_derived
             """).fetchone()
-            summary["total"] = stored_events()
+            summary["stored"], summary["total"] = event_counts()
             # Latest reading per joint, scanning only the newest 30 s so the
             # query stays fast after days of continuous streaming.
             fleet = frame(db, """
@@ -121,7 +130,9 @@ def live():
     ]
     alerts = 0 if recent_states.empty else int(recent_states.anomaly.sum())
     cols = st.columns(5)
-    cols[0].metric("Events stored", f"{summary['total']:,}")
+    cols[0].metric("Events streamed", f"{summary['total']:,}",
+                   help=f"All events since the pipeline started. {summary['stored']:,} raw rows are "
+                        "currently stored in PostgreSQL; rows older than the retention window are pruned.")
     cols[1].metric("Active robots", f"{fresh.robot_id.nunique()} / {len(ROBOTS)}")
     cols[2].metric("Mean motor temp", f"{fleet.motor_temperature_c.mean():.1f} °C")
     cols[3].metric("Fleet power", f"{fleet.power_w.sum():.0f} W")

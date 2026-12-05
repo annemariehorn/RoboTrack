@@ -1,33 +1,57 @@
 # Deploy RoboTrack
 
-The public dashboard runs on a free Hugging Face Space, a hosted container with a public URL. The Space runs the whole pipeline (Kafka, PostgreSQL, the producer, both consumers and Streamlit), so the stream keeps running whether or not anyone has the page open.
+The public dashboard, https://robotrack.annemariehorn.com, runs on a small Linux server with Docker Compose. The server runs the whole pipeline (Kafka, PostgreSQL, the producer, both consumers, the retention service and Streamlit) around the clock, behind an HTTPS proxy.
 
-## One-time setup (about 5 minutes)
+## One-time setup
 
-1. Create a free account at https://huggingface.co/join. No credit card is needed.
-2. Create an access token at https://huggingface.co/settings/tokens. Choose **Write** access. Copy it; it is shown once.
-3. In the GitHub repository, open **Settings → Secrets and variables → Actions**.
-   - **Secrets** tab → **New repository secret**: name `HF_TOKEN`, value = the token.
-   - **Variables** tab → **New repository variable**: name `HF_SPACE`, value = `<your-hf-username>/robotrack`.
-4. Open the **Actions** tab → **Deploy dashboard to Hugging Face** → **Run workflow**. The workflow creates the public Space if it does not exist and uploads the code.
-5. Open `https://huggingface.co/spaces/<your-hf-username>/robotrack`. The first build takes about 5 minutes; the **Logs** button shows build and runtime output, with each service's lines prefixed by its name (`[producer]`, `[storage]`, `[analytics]`, `[kafka]`, `[dashboard]`).
-6. When the dashboard shows **LIVE**, copy the direct app URL, `https://<your-hf-username>-robotrack.hf.space`, and put it at the top of `README.md` and in the Canvas submission.
+### 1. Create the server (Hetzner Cloud, about 10 minutes)
 
-After setup, every push to `main` that passes the tests redeploys automatically.
+1. Sign up at https://www.hetzner.com/cloud and create a project.
+2. **Add Server** with these choices:
+   - **Location:** Nuremberg, Falkenstein or Helsinki. The lowest-cost plans are offered in the European locations; the extra ~0.1 s page latency from the US is not noticeable.
+   - **Image:** Ubuntu 24.04
+   - **Type:** Cost-Optimized, **CX23** (2 vCPU, 4 GB RAM, 40 GB disk). Confirm the monthly price shown before creating (about €6/month including the IPv4 address in December 2026).
+   - **Networking:** keep Public IPv4 on.
+   - **SSH key:** optional. Without one, Hetzner emails a root password.
+3. Create the server and copy its **IPv4 address**.
 
-## How the Space runs the pipeline
+### 2. Point the subdomain at the server (Wix)
 
-- [deploy/space/Dockerfile](../deploy/space/Dockerfile) installs Java, PostgreSQL and the Python dependencies and copies Kafka 3.9.1 from the official `apache/kafka` image.
-- [deploy/space/start.sh](../deploy/space/start.sh) starts PostgreSQL and creates the schema, starts Streamlit on port 7860, starts a single-node KRaft Kafka broker, creates the 4-partition `robot-telemetry` topic, and then starts the storage consumer, analytics consumer and producer. Each service restarts automatically if it exits.
-- Kafka (9092/9093) and PostgreSQL (5432) listen only on `127.0.0.1` inside the container. A random database password is generated at first start.
-- The `space-image` job in the test workflow builds this image, runs it, and checks that both tables grow for two minutes and that the dashboard renders.
+Go to the Domains page of your Wix account (https://manage.wix.com/account/domains), click the **Domain Actions** menu (⋯) next to annemariehorn.com and choose **Manage DNS Records**. In the **A (Host)** section click **+ Add Record** (click **Got it** if a warning appears) and enter:
 
-## Limits of the free Space
+| Host name | Value | TTL |
+|---|---|---|
+| `robotrack` | the server's IPv4 address | 1 hour |
 
-- **Sleep:** a free Space sleeps after 48 hours with no visitors. Opening the URL wakes it (about 1–2 minutes), and the stream starts again from an empty database. Visit it shortly before grading or a demo to be sure it is awake.
-- **Storage is temporary:** data is lost when the Space restarts. That is acceptable for a live demonstration; the README's recorded runs and `docs/` hold the evidence.
-- **Resources:** the free tier (2 vCPU, 16 GB RAM) comfortably handles the default 12 events/s.
+Click **Save**, then **Save Changes**. This only adds `robotrack.annemariehorn.com`; the main website is unchanged. If the domain is registered elsewhere and only connected to Wix, add the same A record at that registrar instead.
 
-## Alternative: a VM with Docker Compose
+### 3. Run the setup command on the server
 
-Any Linux VM with Docker and about 4 GB RAM can run `docker compose up --build -d` from the README and expose port 8501 (preferably behind HTTPS). Keep Kafka and PostgreSQL off public ports. At the default rate the pipeline stores about 1 million rows per table per day, so plan disk space for a long-running demo.
+From a terminal on your laptop, `ssh root@<server-ip>` (on first login Hetzner may ask you to change the emailed password), then paste:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/annemariehorn/RoboTrack/main/deploy/vps/setup.sh | bash -s -- robotrack.annemariehorn.com
+```
+
+The script installs Docker, enables a firewall (SSH, HTTP, HTTPS only), adds swap, clones the repository to `/opt/robotrack`, generates the database password in `/opt/robotrack/.env`, builds and starts every service, and installs the automatic-deployment timer. The first build takes about 5 minutes.
+
+### 4. Check it
+
+Open https://robotrack.annemariehorn.com. The certificate is issued automatically once the DNS record resolves, which can take a few minutes after adding it. The dashboard shows **LIVE** within about a minute of the pipeline starting.
+
+## Day-to-day
+
+- **Deploying changes:** push to `main`. After GitHub Actions passes, the server picks up the commit within 5 minutes. Nothing else to do.
+- **Force a redeploy:** `ssh root@<server-ip> /opt/robotrack/deploy/vps/update.sh --force`
+- **See what is running:** `cd /opt/robotrack && docker compose -f docker-compose.yml -f deploy/vps/compose.vps.yml ps`
+- **Read logs:** add `logs --tail=100 producer` (or `storage`, `analytics`, `retention`, `caddy`) to the same command.
+- **Deployment history:** `journalctl -u robotrack-update --since today`
+- **Updates to Ubuntu:** run `apt update && apt upgrade` occasionally, or enable `unattended-upgrades`.
+
+## Storage
+
+At the default rate the pipeline produces about 1 million events per day. The retention service deletes raw and derived rows older than `RETENTION_DAYS` (14 by default, set in `.env`) and adds the number deleted to the `pipeline_totals` table, so the dashboard's **Events streamed** figure still counts every event since the pipeline started. Kafka keeps 24 hours of messages, and each container's logs are capped at 30 MB. Two weeks of data fits comfortably on the 40 GB disk.
+
+## Moving to another host
+
+Any Ubuntu server with about 4 GB of RAM works: run the same setup command there, then change the Wix A record to the new IP. The public URL stays the same. To stop paying for the Hetzner server, delete it in the Hetzner console.

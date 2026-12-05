@@ -21,7 +21,7 @@ Use this list before submitting the GitHub repository and dashboard links on Can
 5. Observe a recurring simulated bearing fault (72–156 seconds into each six-minute producer cycle); show the divergence between predicted and measured vibration and the rising cumulative score.
 6. Run the verification script uninterrupted for 305 seconds and show both counts increasing and matching.
 7. Show model evaluation and explain that simulation assumptions and injected fault patterns limit generalization to real equipment.
-8. Test the deployed URL in a private browser window without requiring account access or installations. Check that it really continues to refresh.
+8. Open https://robotrack.annemariehorn.com in a private browser window (no login or installation needed) and check that it keeps refreshing.
 9. Place the same public dashboard URL at the top of README.md.
 10. Submit both URLs; don't submit a local network URL.
 

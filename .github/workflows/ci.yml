@@ -18,29 +18,17 @@ jobs:
       - uses: actions/checkout@v4
       - name: Generate ephemeral database password
         run: echo "POSTGRES_PASSWORD=$(openssl rand -hex 18)" > .env
+      - name: Public-server overlay is valid (HTTPS proxy only, no other public ports)
+        run: SITE_ADDRESS=robotrack.example.com docker compose -f docker-compose.yml -f deploy/vps/compose.vps.yml config -q
       - run: docker compose up -d --build
       - run: docker compose exec -T analytics python -m scripts.verify_pipeline --seconds 305
       - run: docker compose exec -T dashboard python -m scripts.check_dashboard
+      - name: Retention service is running and its totals table exists
+        run: |
+          docker compose ps --status running retention | grep -q retention
+          docker compose exec -T postgres psql -U robotrack -d robotrack -tAc "SELECT count(*) FROM pipeline_totals" | grep -qx 1
       - run: curl --fail --retry 10 --retry-delay 2 http://localhost:8501/_stcore/health
       - if: always()
         run: docker compose logs --tail=100
       - if: always()
         run: docker compose down -v
-  space-image:
-    # Builds and runs the exact all-in-one image that the Hugging Face Space uses.
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - run: docker build -f deploy/space/Dockerfile -t robotrack-space .
-      - run: docker run -d --name space -p 7860:7860 robotrack-space
-      - name: Dashboard answers on the Space port
-        run: curl --fail --retry 60 --retry-delay 2 --retry-all-errors http://localhost:7860/_stcore/health
-      - name: Stream grows in both tables for two minutes
-        run: docker exec space bash -c 'POSTGRES_PASSWORD=$(cat ~/data/.pg-password) python -m scripts.verify_pipeline --seconds 120'
-      - name: Dashboard renders KPIs and charts from live data
-        run: docker exec space bash -c 'POSTGRES_PASSWORD=$(cat ~/data/.pg-password) python -m scripts.check_dashboard'
-      - if: always()
-        run: docker logs --tail=150 space
-      - if: always()
-        run: docker rm -f space

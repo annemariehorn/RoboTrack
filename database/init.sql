@@ -45,3 +45,13 @@ CREATE TABLE IF NOT EXISTS robot_analytics (
 CREATE INDEX IF NOT EXISTS analytics_joint_sequence ON robot_analytics (run_id, robot_id, joint_id, sample_index DESC);
 CREATE INDEX IF NOT EXISTS analytics_recent ON robot_analytics (timestamp DESC);
 CREATE INDEX IF NOT EXISTS analytics_joint_recent ON robot_analytics (robot_id, joint_id, timestamp DESC);
+
+-- All-time totals: rows removed by the retention service are counted here,
+-- so "events streamed" keeps growing after old rows are pruned.
+CREATE TABLE IF NOT EXISTS pipeline_totals (
+    id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    pruned_telemetry BIGINT NOT NULL DEFAULT 0,
+    pruned_analytics BIGINT NOT NULL DEFAULT 0,
+    last_pruned_at TIMESTAMPTZ
+);
+INSERT INTO pipeline_totals (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
