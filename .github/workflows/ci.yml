@@ -12,7 +12,12 @@ jobs:
       - run: python -m pytest -q
       - run: python -m scripts.evaluate
   integration:
-    runs-on: ubuntu-latest
+    # x86 (Hetzner, most laptops) and ARM64 (Oracle Cloud Ampere, Apple silicon).
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -28,6 +33,14 @@ jobs:
           docker compose ps --status running retention | grep -q retention
           docker compose exec -T postgres psql -U robotrack -d robotrack -tAc "SELECT count(*) FROM pipeline_totals" | grep -qx 1
       - run: curl --fail --retry 10 --retry-delay 2 http://localhost:8501/_stcore/health
+      - name: HTTPS proxy image is available for this architecture
+        run: docker pull -q caddy:2.8
+      - name: Memory footprint of the running pipeline
+        if: always()
+        run: |
+          uname -m
+          docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}'
+          free -m
       - if: always()
         run: docker compose logs --tail=100
       - if: always()
