@@ -129,14 +129,16 @@ The primary key also makes analytics retry-safe. Model state is persisted alongs
 
 ## Dashboard
 
-The database-backed Streamlit application refreshes automatically every two seconds using a Streamlit fragment. It displays:
+The database-backed Streamlit application refreshes automatically every two seconds using Streamlit fragments, in a dark, single-accent design that works on desktop and mobile. It displays:
 
-- Five summary numbers: events streamed (all time), active robots, mean motor temperature, total estimated fleet power, and current flagged joints.
-- Four robot cards with health, activity and calibration status.
-- Interactive robot, joint and time-window selectors.
-- Six charts: temperature plus rolling mean, joint position, torque by joint, raw vibration plus rolling RMS, predicted versus observed vibration, and cumulative anomaly score.
-- Recent raw events and persisted derived metrics.
+- Five summary numbers with short-term trends: events streamed (all time, plus events in the last minute), active robots, fleet power, mean motor temperature, and flagged joints.
+- Four robot status cards (Normal, Calibrating, Anomaly or Stale) with temperature, power and reporting joints.
+- Pill selectors for robot, joint and time window.
+- Six charts: motor temperature with rolling mean, joint position, torque by joint, vibration (10-second means) with rolling RMS, predicted versus observed vibration, and the cumulative anomaly score against its alert threshold.
+- Expandable tables of the latest persisted derived results and raw readings.
 - Explicit stale-data and database-unavailable states rather than invented readings.
+
+The interface font is [Manrope](https://github.com/sharanda/manrope) (SIL Open Font License, see `dashboard/assets/`), bundled so visitors' browsers make no third-party requests.
 
 Dashboard queries only scan the newest 30 seconds of each table for the live status cards, and the total row count is computed at most every 4 seconds and shared by all viewers, so the page stays responsive after millions of stored events.
 
