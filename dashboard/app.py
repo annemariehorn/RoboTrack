@@ -47,6 +47,8 @@ st.markdown(f"""
 .stApp [data-testid="stIconMaterial"] {{font-family: 'Material Symbols Rounded';}}
 [data-testid="stHeader"] {{background: transparent;}}
 [data-testid="stDecoration"] {{display: none;}}
+/* Visitors do not need Streamlit's running indicator, Stop button or menu (it can switch to light theme). */
+[data-testid="stToolbar"], [data-testid="stStatusWidget"] {{display: none !important;}}
 .block-container {{padding-top: 1.4rem; padding-bottom: 3rem; max-width: 1480px;}}
 
 /* Top bar */
