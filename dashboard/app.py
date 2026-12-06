@@ -25,12 +25,12 @@ st.markdown("""
 </style>
 <div class="eyebrow">ROBOTRACK / CONDITION MONITORING</div>
 """, unsafe_allow_html=True)
-st.title("Fleet intelligence")
+st.title("Fleet intelligence", anchor=False)
 st.markdown("Real-time joint telemetry and sequential vibration detection for a simulated industrial robot fleet.")
 st.caption("SIMULATED EQUIPMENT · Apache Kafka → PostgreSQL → Streamlit · UTC timestamps")
 
 with st.sidebar:
-    st.header("Inspection controls")
+    st.header("Inspection controls", anchor=False)
     robot = st.selectbox("Robot", list(ROBOTS), format_func=lambda r: f"{r} · {ROBOTS[r]}", index=2)
     joint = st.selectbox("Joint", JOINTS, index=1)
     minutes = st.selectbox("History window", [2, 5, 10, 30], index=1, format_func=lambda m: f"{m} minutes")
@@ -138,7 +138,7 @@ def live():
     cols[3].metric("Fleet power", f"{fleet.power_w.sum():.0f} W")
     cols[4].metric("Flagged joints", alerts)
 
-    st.subheader("Fleet status")
+    st.subheader("Fleet status", anchor=False)
     cards = st.columns(4)
     for c, (rid, task) in zip(cards, ROBOTS.items()):
         current = fresh[fresh.robot_id == rid]
@@ -166,7 +166,7 @@ def live():
         st.info("Waiting for readings from the selected joint.")
         return
 
-    st.subheader(f"{robot} / {joint} · Engineering telemetry")
+    st.subheader(f"{robot} / {joint} · Engineering telemetry", anchor=False)
     left, right = st.columns(2)
     with left:
         st.markdown("**Motor temperature**")
@@ -197,7 +197,7 @@ def live():
         st.plotly_chart(style(fig, "mm/s"), use_container_width=True, key="vibration")
 
     st.divider()
-    st.subheader("Sequential anomaly detection")
+    st.subheader("Sequential anomaly detection", anchor=False)
     st.caption("Causal load-adjusted EWMA forecast with a one-sided cumulative residual score; the simulated fault label is used only for evaluation.")
     if derived.empty:
         st.info("Waiting for analytics consumer results.")

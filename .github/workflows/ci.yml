@@ -33,6 +33,8 @@ jobs:
           docker compose ps --status running retention | grep -q retention
           docker compose exec -T postgres psql -U robotrack -d robotrack -tAc "SELECT count(*) FROM pipeline_totals" | grep -qx 1
       - run: curl --fail --retry 10 --retry-delay 2 http://localhost:8501/_stcore/health
+      - name: Served page has the RoboTrack title and link preview
+        run: curl -fsS http://localhost:8501/ | grep -q 'og:title" content="RoboTrack'
       - name: HTTPS proxy image is available for this architecture
         run: docker pull -q caddy:2.8
       - name: Memory footprint of the running pipeline
