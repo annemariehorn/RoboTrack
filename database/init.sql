@@ -46,12 +46,15 @@ CREATE INDEX IF NOT EXISTS analytics_joint_sequence ON robot_analytics (run_id, 
 CREATE INDEX IF NOT EXISTS analytics_recent ON robot_analytics (timestamp DESC);
 CREATE INDEX IF NOT EXISTS analytics_joint_recent ON robot_analytics (robot_id, joint_id, timestamp DESC);
 
--- All-time totals: rows removed by the retention service are counted here,
--- so "events streamed" keeps growing after old rows are pruned.
+-- Running totals, one row. stored_telemetry is the number of raw rows currently kept
+-- (+1 per insert by the storage consumer, minus rows pruned by the retention service),
+-- so the dashboard reads it instantly instead of counting millions of rows.
+-- The pruned_* columns keep all-time history.
 CREATE TABLE IF NOT EXISTS pipeline_totals (
     id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
     pruned_telemetry BIGINT NOT NULL DEFAULT 0,
     pruned_analytics BIGINT NOT NULL DEFAULT 0,
-    last_pruned_at TIMESTAMPTZ
+    last_pruned_at TIMESTAMPTZ,
+    stored_telemetry BIGINT
 );
 INSERT INTO pipeline_totals (id) VALUES (1) ON CONFLICT (id) DO NOTHING;

@@ -6,6 +6,23 @@
 #
 # Everything runs inside main(), so bash has read the whole script before
 # git replaces this file with a newer version.
+# Prints none, dashboard or all for a newline-separated list of changed paths.
+#   none:      only docs, tests, CI or these host scripts changed
+#   dashboard: only the web page changed; the pipeline containers keep running
+#   all:       anything else (pipeline code, schema, dependencies, compose files)
+deploy_scope() {
+  local scope=none path
+  while IFS= read -r path; do
+    [ -z "$path" ] && continue
+    case "$path" in
+      *.md|docs/*|tests/*|.github/*|deploy/vps/update.sh|deploy/vps/setup.sh|.env.example|requirements-dev.txt) ;;
+      dashboard/*|.streamlit/*|scripts/brand_streamlit.py|scripts/check_dashboard.py) [ "$scope" = none ] && scope=dashboard ;;
+      *) echo all; return ;;
+    esac
+  done <<< "$1"
+  echo "$scope"
+}
+
 main() {
   set -euo pipefail
   cd "$(dirname "$0")/../.."
@@ -27,9 +44,19 @@ main() {
     echo "Tested commit $sha is not on main; skipping." >&2
     return 1
   fi
+  # Restart only what the new commit affects, so the live stream keeps running when possible.
+  local changed scope
+  changed=$(git diff --name-only "$current" "$sha")
+  scope=$(deploy_scope "$changed")
+  [ "${1:-}" = "--force" ] && scope=all
   git reset --quiet --hard "$sha"
-  echo "Deploying $sha (was $current)"
-  docker compose -f docker-compose.yml -f deploy/vps/compose.vps.yml up -d --build --remove-orphans
+  echo "Deploying $sha (was $current), scope: $scope"
+  local compose=(docker compose -f docker-compose.yml -f deploy/vps/compose.vps.yml)
+  case "$scope" in
+    none) ;;
+    dashboard) "${compose[@]}" up -d --build --no-deps dashboard ;;
+    *) "${compose[@]}" up -d --build --remove-orphans ;;
+  esac
   docker image prune -f > /dev/null
   echo "Deployed $sha"
 }

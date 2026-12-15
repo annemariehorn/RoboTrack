@@ -131,16 +131,21 @@ The primary key also makes analytics retry-safe. Model state is persisted alongs
 
 The database-backed Streamlit application refreshes automatically every two seconds using Streamlit fragments, in a dark, single-accent design that works on desktop and mobile. It displays:
 
-- Five summary numbers with short-term trends: events streamed (all time, plus events in the last minute), active robots, fleet power, mean motor temperature, and flagged joints.
-- Four robot status cards (Normal, Calibrating, Anomaly or Stale) with temperature, power and reporting joints.
+- A banner with a rendered image of the robot cell and a live callout for ROBOT-01's shoulder joint.
+- Five summary numbers with short-term trends: events in the last 14 days (plus events in the last minute), active robots, fleet power, mean motor temperature, and flagged joints.
+- Four clickable robot status cards (Normal, Calibrating, Anomaly or Stale) with temperature, power and reporting joints. Clicking a card opens that robot below.
+- A **live robot view**: the selected arm drawn in 2D and posed from its latest joint angles, with each joint ringed by its anomaly status (green, amber when the score is rising, pulsing red when flagged). Clicking a joint selects it for the charts. It is a custom Streamlit component written in TypeScript ([dashboard/robot_view](dashboard/robot_view)), animating between readings in the browser.
 - Pill selectors for robot, joint and time window.
 - Six charts: motor temperature with rolling mean, joint position, torque by joint, vibration (10-second means) with rolling RMS, predicted versus observed vibration, and the cumulative anomaly score against its alert threshold.
 - Expandable tables of the latest persisted derived results and raw readings.
+- An animated pipeline diagram with live throughput and how long a reading takes to reach the raw and derived tables.
 - Explicit stale-data and database-unavailable states rather than invented readings.
 
 The interface font is [Manrope](https://github.com/sharanda/manrope) (SIL Open Font License, see `dashboard/assets/`), bundled so visitors' browsers make no third-party requests.
 
-Dashboard queries only scan the newest 30 seconds of each table for the live status cards, and the total row count is computed at most every 4 seconds and shared by all viewers, so the page stays responsive after millions of stored events.
+Dashboard queries only scan the newest 30 seconds of each table for the live status cards. The event count is a running total kept in `pipeline_totals` (the storage consumer adds each new row in the same transaction as the insert; the retention service subtracts what it prunes), so it is read from one row instead of counting millions.
+
+The robot view's compiled files (`dashboard/robot_view/frontend/dist`) are committed, so building the Docker image needs no Node.js. After editing its TypeScript, rebuild with `cd dashboard/robot_view/frontend && npm install && npm run build`.
 
 ## Sequential modeling extension
 
@@ -193,8 +198,8 @@ GitHub Actions repeats this on every push: it starts the Docker Compose stack, c
 The live dashboard runs on a small Linux server (x86 or ARM64; tested on both in CI) using the same `docker-compose.yml` as above, plus [deploy/vps/compose.vps.yml](deploy/vps/compose.vps.yml), which adds [Caddy](https://caddyserver.com/) as an HTTPS reverse proxy with an automatically renewed Let's Encrypt certificate. Caddy is the only service reachable from the internet; Kafka, PostgreSQL and the Streamlit port stay private, and a firewall allows only SSH, HTTP and HTTPS. The database password is generated on the server and never committed.
 
 - **Always on:** every container restarts automatically, including after a server reboot.
-- **Bounded storage:** a retention service prunes raw and derived rows older than 14 days (`RETENTION_DAYS`) and records how many it removed, so the dashboard's *Events streamed* figure keeps counting all events since the pipeline started. Kafka keeps 24 hours of messages, and container logs are size-capped.
-- **Continuous deployment:** every 5 minutes the server asks GitHub for the newest commit on `main` whose tests passed and deploys it if it is new ([deploy/vps/update.sh](deploy/vps/update.sh)). No deployment keys are stored in GitHub, and the server accepts no inbound deploy connections.
+- **Bounded storage:** a retention service prunes raw and derived rows older than 14 days (`RETENTION_DAYS`), so the dashboard's *Events, last 14 days* figure levels off at about 14 million. All-time pruned totals are kept in `pipeline_totals`. Kafka keeps 24 hours of messages, and container logs are size-capped.
+- **Continuous deployment:** every 5 minutes the server asks GitHub for the newest commit on `main` whose tests passed and deploys it if it is new ([deploy/vps/update.sh](deploy/vps/update.sh)). It restarts only what changed: a dashboard-only change rebuilds just the dashboard while the stream keeps running, and documentation changes restart nothing. No deployment keys are stored in GitHub, and the server accepts no inbound deploy connections.
 
 Server setup is one command ([deploy/vps/setup.sh](deploy/vps/setup.sh)); step-by-step instructions are in [docs/deployment.md](docs/deployment.md).
 
@@ -204,6 +209,8 @@ Server setup is one command ([deploy/vps/setup.sh](deploy/vps/setup.sh)); step-b
 robotrack/                Generator, Kafka producer, two consumers, analytics model, retention
 database/init.sql        Typed PostgreSQL schema and indexes
 dashboard/app.py         Streamlit application
+dashboard/robot_view/    Live robot view: TypeScript Streamlit component
+dashboard/static/        Banner image (served by Streamlit)
 scripts/evaluate.py      Reproducible model evaluation
 scripts/verify_pipeline.py  Five-minute integration verification
 tests/                   Unit tests

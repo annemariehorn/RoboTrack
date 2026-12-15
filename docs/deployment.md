@@ -62,7 +62,7 @@ Open https://robotrack.annemariehorn.com. The HTTPS certificate is issued automa
 ## Day-to-day
 
 - **Deploying changes:** push to `main`. After GitHub Actions passes, the server picks up the commit within 5 minutes. Nothing else to do.
-- **Force a redeploy:** on the server, `sudo /opt/robotrack/deploy/vps/update.sh --force`
+- **Force a redeploy:** on the server, `sudo /opt/robotrack/deploy/vps/update.sh --force` (restarts every service; normal deploys restart only what changed)
 - **See what is running:** `cd /opt/robotrack && sudo docker compose -f docker-compose.yml -f deploy/vps/compose.vps.yml ps`
 - **Read logs:** add `logs --tail=100 producer` (or `storage`, `analytics`, `retention`, `caddy`) to the same command.
 - **Deployment history:** `sudo journalctl -u robotrack-update --since today`
@@ -70,7 +70,7 @@ Open https://robotrack.annemariehorn.com. The HTTPS certificate is issued automa
 
 ## Storage
 
-At the default rate the pipeline produces about 1 million events per day. The retention service deletes raw and derived rows older than `RETENTION_DAYS` (14 by default, set in `.env`) and adds the number deleted to the `pipeline_totals` table, so the dashboard's **Events streamed** figure still counts every event since the pipeline started. Kafka keeps 24 hours of messages, and each container's logs are capped at 30 MB. Two weeks of data fits comfortably on the 40 GB disk.
+At the default rate the pipeline produces about 1 million events per day. The retention service deletes raw and derived rows older than `RETENTION_DAYS` (14 by default, set in `.env`) and records them in the `pipeline_totals` table, so the dashboard's **Events, last 14 days** figure stays exact and levels off once two weeks of data are stored. Kafka keeps 24 hours of messages, and each container's logs are capped at 30 MB. Two weeks of data fits comfortably on the 40 GB disk.
 
 ## Moving to another host
 

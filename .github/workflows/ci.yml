@@ -32,6 +32,10 @@ jobs:
         run: |
           docker compose ps --status running retention | grep -q retention
           docker compose exec -T postgres psql -U robotrack -d robotrack -tAc "SELECT count(*) FROM pipeline_totals" | grep -qx 1
+      - name: Running event count matches the table (one snapshot, so inserts cannot race)
+        run: |
+          docker compose exec -T postgres psql -U robotrack -d robotrack -tAc \
+            "SELECT stored_telemetry = (SELECT count(*) FROM robot_telemetry) FROM pipeline_totals" | grep -qx t
       - run: curl --fail --retry 10 --retry-delay 2 http://localhost:8501/_stcore/health
       - name: Served page has the RoboTrack title and link preview
         run: curl -fsS http://localhost:8501/ | grep -q 'og:title" content="RoboTrack'

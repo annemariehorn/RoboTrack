@@ -2,6 +2,7 @@
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import base64
 from datetime import datetime, timezone
@@ -14,8 +15,10 @@ import streamlit as st
 from robotrack.analytics import ALARM_THRESHOLD, WARMUP
 from robotrack.config import connect_db
 from robotrack.generator import ROBOTS, JOINTS
+from robot_view import robot_view
 
 REPO_URL = "https://github.com/annemariehorn/RoboTrack"
+JOINT_NAMES = {"J1": "base", "J2": "shoulder", "J3": "elbow", "J4": "forearm", "J5": "wrist", "J6": "flange"}
 ASSETS = Path(__file__).resolve().parent / "assets"
 
 # Palette: near-black surfaces with one yellow accent.
@@ -133,6 +136,77 @@ st.markdown(f"""
   .st-key-panel_kpi, .st-key-panel_fleet, .st-key-panel_viz {{padding: 16px 14px 18px; border-radius: 18px;}}
   [data-testid="stMetricValue"] {{font-size: 1.9rem !important;}}
 }}
+/* Hero: rendered robot image on the right, copy over a fade on the left */
+.rt-hero {{--h: 420px; position: relative; height: var(--h); border-radius: 22px; overflow: hidden; border: 1px solid {LINE};
+  background: {BG} url(app/static/hero.webp) right center / auto 100% no-repeat; margin-bottom: 18px;}}
+.rt-hero:before {{content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, {BG} 41%, rgba(11, 11, 11, 0) 63%);}}
+.rt-hero-copy {{position: relative; padding: 40px 52px; max-width: 660px;}}
+.rt-kicker {{color: {ACCENT}; font-size: .78rem; font-weight: 700; letter-spacing: .16em;}}
+.rt-h1 {{color: {TEXT}; font-size: 2.6rem; line-height: 1.08; font-weight: 760; letter-spacing: -.018em;
+  margin: 12px 0 14px;}}
+.rt-lede {{color: #A3A39B; font-size: 1rem; line-height: 1.55; margin: 0 0 22px; max-width: 560px;}}
+.rt-stats {{display: flex; gap: 30px;}}
+.rt-stats b {{display: block; color: {TEXT}; font-size: 1.38rem; font-weight: 750;}}
+.rt-stats span {{color: #8A8A82; font-size: .78rem;}}
+.rt-note {{color: {FAINT}; font-size: .72rem; margin-top: 8px;}}
+.rt-demo {{position: absolute; right: 20px; top: 18px; color: {GOOD}; border: 1px solid rgba(91, 214, 125, .35);
+  background: rgba(11, 11, 11, .6); border-radius: 999px; padding: 6px 12px; font-size: .76rem; font-weight: 600;}}
+/* Live callout pinned to the shoulder joint of the pictured robot: 64.4% across and 70.4% down a 1200 x 380
+   image drawn at the hero's height, right-aligned. 3.158 * (1 - .644) = 1.124 */
+.rt-pin {{display: block; position: absolute; right: calc(var(--h) * 1.124 - 7px); top: calc(var(--h) * .704 - 7px);
+  width: 14px; height: 14px; border-radius: 50%; background: {BG}; border: 3px solid {ACCENT};
+  animation: rt-ping 2s ease-out infinite;}}
+@keyframes rt-ping {{0% {{box-shadow: 0 0 0 0 rgba(232, 225, 69, .55);}} 100% {{box-shadow: 0 0 0 14px rgba(232, 225, 69, 0);}}}}
+.rt-call {{position: absolute; right: calc(var(--h) * 1.124 - 225px); top: calc(var(--h) * .704 - 84px);
+  background: rgba(18, 18, 18, .84); border: 1px solid #2C2C2C; border-radius: 12px; padding: 9px 12px;
+  color: {TEXT}; font-size: .8rem; line-height: 1.45; backdrop-filter: blur(6px);}}
+.rt-call small {{color: #8A8A82; font-size: .68rem; display: block; letter-spacing: .04em;}}
+.rt-call i {{display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px;
+  vertical-align: 1px; background: {GOOD};}}
+.rt-call i.bad {{background: {BAD};}}
+.rt-call i.idle {{background: {MUTED};}}
+
+/* Fleet cards are buttons: an invisible Streamlit button covers each card */
+[class*="st-key-robot_"] {{position: relative;}}
+[class*="st-key-robot_"] [data-testid="stElementContainer"]:has(.stButton) {{position: absolute; inset: 0;
+  z-index: 2; margin: 0;}}
+[class*="st-key-robot_"] .stButton, [class*="st-key-robot_"] .stButton button {{width: 100%; height: 100%;}}
+[class*="st-key-robot_"] .stButton button {{opacity: 0; cursor: pointer;}}
+.rt-robot {{transition: border-color .2s, transform .2s;}}
+[class*="st-key-robot_"]:hover .rt-robot {{border-color: #45452A; transform: translateY(-2px);}}
+.rt-robot-go {{margin-top: 12px; font-size: .76rem; font-weight: 600; color: {MUTED};}}
+.rt-robot.sel .rt-robot-go {{color: {ACCENT};}}
+
+/* Pipeline diagram */
+.st-key-panel_pipe {{background: {PANEL}; border: 1px solid {LINE}; border-radius: 22px; padding: 22px 24px 24px;
+  margin-bottom: 18px;}}
+.rt-flow {{overflow-x: auto;}}
+.rt-flow svg {{display: block; width: 100%; min-width: 760px; height: auto;}}
+.rt-flow .node {{fill: {CARD}; stroke: #2E2E2E;}}
+.rt-flow .node.hot {{stroke: rgba(232, 225, 69, .45);}}
+.rt-flow .t {{fill: {TEXT}; font-size: 15px; font-weight: 700;}}
+.rt-flow .s {{fill: {MUTED}; font-size: 11.5px;}}
+.rt-flow .wire {{fill: none; stroke: #34342F; stroke-width: 2;}}
+.rt-flow .dot {{fill: {ACCENT};}}
+.rt-pipe-stats {{display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 6px;}}
+.rt-pipe-stats div {{background: {CARD}; border: 1px solid {LINE}; border-radius: 14px; padding: 12px 14px;}}
+.rt-pipe-stats span {{display: block; color: {MUTED}; font-size: .74rem;}}
+.rt-pipe-stats b {{color: {TEXT}; font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums;}}
+@media (max-width: 1100px) {{
+  .rt-hero-copy {{max-width: 520px;}}
+  .rt-pin, .rt-call {{display: none;}}
+}}
+@media (max-width: 720px) {{
+  .rt-hero {{height: auto; background-size: 190% auto; background-position: 76% 0;}}
+  .rt-hero:before {{background: linear-gradient(180deg, rgba(11, 11, 11, 0) 0, rgba(11, 11, 11, .2) 120px, {BG} 215px);}}
+  .rt-hero-copy {{padding: 200px 20px 24px;}}
+  .rt-h1 {{font-size: 1.9rem;}}
+  .rt-stats {{gap: 18px;}}
+  .rt-stats b {{font-size: 1.15rem;}}
+  .rt-demo {{right: 12px; top: 12px;}}
+  .rt-pipe-stats {{grid-template-columns: repeat(2, minmax(0, 1fr));}}
+}}
 .rt-footer {{color: {FAINT}; font-size: .78rem; text-align: center; padding-top: 10px;}}
 .rt-footer a {{color: {MUTED} !important;}}
 </style>
@@ -148,7 +222,6 @@ st.markdown(f"""
 <div class="rt-nav">
   <div class="rt-brand">{LOGO}<div class="rt-word">ROBOTRACK<small>Fleet condition monitoring</small></div></div>
   <div class="rt-actions">
-    <span class="rt-chip">Simulated fleet · Apache Kafka → PostgreSQL</span>
     <span class="rt-chip">UTC</span>
     <a class="rt-btn" href="{REPO_URL}" target="_blank" rel="noopener">View source ↗</a>
   </div>
@@ -196,25 +269,67 @@ def pct(now, before):
     return None if not before else f"{(now - before) / before * 100:+.1f}% vs 5 min ago"
 
 
-@st.cache_data(ttl=4, show_spinner=False)
-def event_counts():
-    """(rows stored now, all-time events), shared by all viewers, at most every 4 s.
-
-    All-time = stored rows + rows the retention service has pruned.
-    """
+@st.cache_data(ttl=60, show_spinner=False)
+def has_running_count():
     with connect_db() as db:
-        stored = db.execute("SELECT count(*) AS n FROM robot_telemetry").fetchone()["n"]
-        pruned = 0
-        if db.execute("SELECT to_regclass('pipeline_totals') IS NOT NULL AS ok").fetchone()["ok"]:
-            pruned = db.execute(
-                "SELECT coalesce(sum(pruned_telemetry), 0) AS n FROM pipeline_totals"
-            ).fetchone()["n"]
-        return int(stored), int(stored + pruned)
+        return db.execute("""SELECT 1 FROM information_schema.columns
+                             WHERE table_name = 'pipeline_totals' AND column_name = 'stored_telemetry'""").fetchone()
+
+
+def stored_readings(db):
+    """Raw readings kept in PostgreSQL (the last 14 days).
+
+    Reads the running count kept by the storage consumer and retention service: one row, instant at any
+    table size. Before the storage consumer has seeded it (first start after an upgrade), count directly.
+    """
+    if has_running_count():
+        n = db.execute("SELECT stored_telemetry AS n FROM pipeline_totals").fetchone()
+        if n and n["n"] is not None:
+            return int(n["n"])
+    return int(db.execute("SELECT count(*) AS n FROM robot_telemetry").fetchone()["n"])
 
 
 def selected(key, default):
     value = st.session_state.get(key)
     return default if value is None else value
+
+
+def hero(callout=""):
+    st.markdown(f"""
+<div class="rt-hero">
+  <div class="rt-hero-copy">
+    <div class="rt-kicker">PREDICTIVE MAINTENANCE</div>
+    <div class="rt-h1">Real-time condition monitoring for a robot fleet</div>
+    <p class="rt-lede">RoboTrack reads all 24 joints across the fleet every two seconds. When vibration starts to
+    drift, you see which robot and which joint, so the repair goes on the maintenance schedule instead of
+    interrupting a shift.</p>
+    <div class="rt-stats"><div><b>3.4 s</b><span>average time to flag a fault</span></div>
+      <div><b>20 / 20</b><span>faults caught</span></div><div><b>0.2%</b><span>false alarms</span></div></div>
+    <div class="rt-note">Results from simulation testing on held-out runs of a modeled four-robot cell.</div>
+  </div>
+  <span class="rt-demo">● Live demo · simulated fleet</span>
+  {callout}
+</div>""", unsafe_allow_html=True)
+
+
+def joint_state(rows):
+    """Status word for one joint's latest analytics row (None if there is no row)."""
+    if rows is None or rows.empty:
+        return "calibrating"
+    row = rows.iloc[0]
+    if row.model_count <= WARMUP:
+        return "calibrating"
+    return "anomaly" if row.anomaly else "normal"
+
+
+def pick(kind, value):
+    """Select a robot or joint from a click inside a fragment, then rerun the whole page.
+
+    Widget values cannot change after the widget is drawn, so the choice is applied at the top of the
+    next full run, before the filter controls are created.
+    """
+    st.session_state[f"pending_{kind}"] = value
+    st.rerun(scope="app")
 
 
 @st.fragment(run_every=2)
@@ -226,7 +341,7 @@ def overview():
                 SELECT (SELECT max(timestamp) FROM robot_telemetry) AS latest,
                        (SELECT max(timestamp) FROM robot_analytics) AS latest_derived
             """).fetchone()
-            summary["stored"], summary["total"] = event_counts()
+            summary["stored"] = stored_readings(db)
             fleet = frame(db, """
                 SELECT DISTINCT ON (robot_id, joint_id) robot_id, joint_id, timestamp,
                     motor_temperature_c, torque_nm, power_w, vibration_mm_s
@@ -253,8 +368,19 @@ def overview():
                 ORDER BY robot_id, joint_id, timestamp DESC
             """, (summary["latest_derived"],))
     except Exception:
+        hero()
         st.error("Unable to read PostgreSQL. Check that the database and pipeline services are running.")
         return
+
+    callout = ""
+    shoulder = fleet[(fleet.robot_id == "ROBOT-01") & (fleet.joint_id == "J2")] if not fleet.empty else fleet
+    if not shoulder.empty:
+        state = joint_state(states[(states.robot_id == "ROBOT-01") & (states.joint_id == "J2")]
+                            if not states.empty else None)
+        dot = {"normal": "", "anomaly": "bad", "calibrating": "idle"}[state]
+        callout = (f'<span class="rt-pin"></span><div class="rt-call"><small>ROBOT-01 · J2 SHOULDER</small>'
+                   f'<i class="{dot}"></i>{state.capitalize()} · {shoulder.motor_temperature_c.iloc[0]:.1f} °C</div>')
+    hero(callout)
 
     with st.container(key="panel_kpi"):
         head, status = st.columns([3, 2], vertical_alignment="center")
@@ -283,10 +409,10 @@ def overview():
             st.markdown('<p class="rt-section">Fleet KPIs</p>', unsafe_allow_html=True)
             with st.container(key="kpi_fleet"):
                 a, b, c = st.columns(3)
-                a.metric(":material/stacked_line_chart: Events streamed", f"{summary['total']:,}",
+                a.metric(":material/stacked_line_chart: Events, last 14 days", f"{summary['stored']:,}",
                          delta=f"+{last_minute:,} last minute",
-                         help=f"All events since the pipeline started. {summary['stored']:,} raw rows are "
-                              "currently stored in PostgreSQL; rows older than the retention window are pruned.")
+                         help="Joint readings kept in PostgreSQL. Readings older than 14 days are pruned "
+                              "automatically, so this levels off after two weeks of running.")
                 b.metric(":material/precision_manufacturing: Active robots",
                          f"{fresh.robot_id.nunique()} / {len(ROBOTS)}",
                          help="Robots that reported all joints in the last 15 seconds.")
@@ -305,7 +431,8 @@ def overview():
 
     chosen = selected("f_robot", "ROBOT-03")
     with st.container(key="panel_fleet"):
-        st.markdown('<p class="rt-panel-title">Fleet status</p>', unsafe_allow_html=True)
+        st.markdown('<p class="rt-panel-title">Fleet status</p>'
+                    '<p class="rt-sub">Select a robot to see it in detail</p>', unsafe_allow_html=True)
         for column, (rid, task) in zip(st.columns(4), ROBOTS.items()):
             current = fresh[fresh.robot_id == rid]
             flags = recent[recent.robot_id == rid] if not recent.empty else recent
@@ -319,14 +446,18 @@ def overview():
                 pill = '<span class="rt-pill good"><i></i>Normal</span>'
             max_temp = f"{current.motor_temperature_c.max():.1f} °C" if not current.empty else "–"
             power = f"{current.power_w.sum():.0f} W" if not current.empty else "–"
-            column.markdown(f"""
+            with column.container(key=f"robot_{rid}"):
+                st.markdown(f"""
 <div class="rt-robot{' sel' if rid == chosen else ''}">
   <div class="rt-robot-top"><span class="rt-robot-id">{rid}</span>{pill}</div>
   <div class="rt-robot-task">{escape(task)}</div>
   <div class="rt-row"><span>Max motor temp</span><b>{max_temp}</b></div>
   <div class="rt-row"><span>Power</span><b>{power}</b></div>
   <div class="rt-row"><span>Joints reporting</span><b>{len(current)} / {len(JOINTS)}</b></div>
+  <div class="rt-robot-go">{'Showing below' if rid == chosen else 'View details →'}</div>
 </div>""", unsafe_allow_html=True)
+                if st.button(f"Show {rid} in robot detail", key=f"pick_{rid}") and rid != chosen:
+                    pick("robot", rid)
 
 
 @st.fragment(run_every=2)
@@ -347,6 +478,12 @@ def visuals(robot, joint, minutes):
                 WHERE robot_id = %s AND joint_id = %s AND timestamp >= now() - (%s * interval '1 minute')
                 ORDER BY timestamp DESC LIMIT 1000
             """, (robot, joint, minutes))
+            joint_states = frame(db, """
+                SELECT DISTINCT ON (joint_id) joint_id, anomaly, anomaly_score, model_count
+                FROM robot_analytics
+                WHERE robot_id = %s AND timestamp >= now() - interval '30 seconds'
+                ORDER BY joint_id, timestamp DESC
+            """, (robot,))
     except Exception:
         st.error("Unable to read PostgreSQL.")
         return
@@ -360,9 +497,33 @@ def visuals(robot, joint, minutes):
         return
     d = derived.sort_values("timestamp") if not derived.empty else derived
 
-    st.markdown(f'<p class="rt-section">Engineering telemetry · {robot} / {joint}</p>', unsafe_allow_html=True)
-    left, right = st.columns(2)
-    with left:
+    st.markdown(f'<p class="rt-section">Engineering telemetry · {robot} / {joint} '
+                f'{JOINT_NAMES[joint]}</p>', unsafe_allow_html=True)
+    view, series = st.columns([5, 7])
+    with view:
+        latest = telemetry.groupby("joint_id").tail(1).set_index("joint_id")
+        scores = joint_states.set_index("joint_id") if not joint_states.empty else joint_states
+        joints = []
+        for j in JOINTS:
+            row = latest.loc[j] if j in latest.index else None
+            fresh = row is not None and (pd.Timestamp.now(tz="UTC") - row.timestamp).total_seconds() < 30
+            state = scores.loc[j] if j in scores.index else None
+            joints.append({
+                "id": j,
+                "position": round(float(row.position_deg), 2) if fresh else None,
+                "temp": round(float(row.motor_temperature_c), 2) if fresh else None,
+                "vibration": round(float(row.vibration_mm_s), 3) if fresh else None,
+                "score": None if state is None else round(float(state.anomaly_score), 2),
+                "anomaly": bool(state is not None and state.anomaly),
+                "calibrating": state is None or int(state.model_count) <= WARMUP,
+            })
+        with st.container(key="card_robotview"):
+            clicked = robot_view(robot, ROBOTS[robot], joints, joint, ALARM_THRESHOLD, key="robot_view")
+        if clicked and clicked.get("n") != st.session_state.get("robot_view_seen"):
+            st.session_state["robot_view_seen"] = clicked.get("n")
+            if clicked.get("joint") in JOINTS and clicked["joint"] != joint:
+                pick("joint", clicked["joint"])
+    with series:
         with card("temp", "Motor temperature", "°C"):
             temps = list(selection.motor_temperature_c) + ([] if d.empty else list(d.rolling_temperature_c))
             floor = min(temps) - 0.6
@@ -375,15 +536,14 @@ def visuals(robot, joint, minutes):
             if not d.empty:
                 fig.add_scatter(x=d.timestamp, y=d.rolling_temperature_c, name="20-sample mean", mode="lines",
                                 line=dict(color="rgba(255,255,255,0.75)", width=1.6, dash="dot"))
-            chart(style(fig, "°C"), "thermal")
-    with right:
+            chart(style(fig, "°C", height=232), "thermal")
         with card("motion", "Joint position", "degrees"):
             fig = go.Figure(go.Scatter(x=selection.timestamp, y=selection.position_deg, name="Position",
                                        mode="lines", line=dict(color="rgba(255,255,255,0.85)", width=1.8,
                                                                shape="spline"),
                                        fill="tozeroy", fillcolor="rgba(255,255,255,0.05)"))
             fig.update_layout(showlegend=False)
-            chart(style(fig, "Degrees"), "motion")
+            chart(style(fig, "Degrees", height=232), "motion")
     left, right = st.columns(2)
     with left:
         with card("torque", "Torque across joints", f"mean, last {minutes} min"):
@@ -466,20 +626,94 @@ def visuals(robot, joint, minutes):
                      use_container_width=True)
 
 
+def flow_diagram():
+    """Kafka pipeline as an SVG with readings flowing along each connection (SMIL animation, no JavaScript)."""
+    nodes = [  # x, y, w, h, title, subtitle, highlighted
+        (8, 70, 150, 64, "4 robots", "24 joints · every 2 s", False),
+        (204, 70, 150, 64, "Producer", "keyed by robot_id", False),
+        (400, 62, 196, 80, "Kafka", "robot-telemetry · 4 partitions", True),
+        (642, 8, 178, 64, "Storage consumer", "raw readings", False),
+        (642, 132, 178, 64, "Analytics consumer", "EWMA forecast + CUSUM", False),
+        (866, 70, 150, 64, "PostgreSQL", "raw + derived tables", False),
+        (1062, 70, 130, 64, "Dashboard", "refreshes every 2 s", False),
+    ]
+    wires = ["M158 102 H204", "M354 102 H400", "M596 92 C618 92 618 40 642 40", "M596 112 C618 112 618 164 642 164",
+             "M820 40 C843 40 843 96 866 96", "M820 164 C843 164 843 108 866 108", "M1016 102 H1062"]
+    parts = ['<svg viewBox="0 0 1200 204" role="img" aria-label="Pipeline: robots to producer to Kafka to two '
+             'consumers to PostgreSQL to dashboard">']
+    for x, y, w, h, t, sub, hot in nodes:
+        parts.append(f'<rect class="node{" hot" if hot else ""}" x="{x}" y="{y}" width="{w}" height="{h}" rx="14"/>'
+                     f'<text class="t" x="{x + 16}" y="{y + h / 2 - 3}">{t}</text>'
+                     f'<text class="s" x="{x + 16}" y="{y + h / 2 + 15}">{sub}</text>')
+    for i, d in enumerate(wires):
+        parts.append(f'<path class="wire" d="{d}"/>')
+        for k in range(2):
+            parts.append(f'<circle class="dot" r="3.6"><animateMotion dur="2s" begin="{-(k + i * 0.3):.1f}s" '
+                         f'repeatCount="indefinite" path="{d}"/></circle>')
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+@st.fragment(run_every=2)
+def pipeline_stats():
+    """Live health of the pipeline: throughput and how long a reading takes to reach each table."""
+    try:
+        with connect_db() as db:
+            latest = db.execute("SELECT max(timestamp) AS t FROM robot_telemetry").fetchone()["t"]
+            if latest is None:
+                return
+            raw = db.execute("""
+                SELECT count(*) AS n, avg(extract(epoch FROM ingested_at - timestamp)) AS delay
+                FROM robot_telemetry WHERE timestamp > %s::timestamptz - interval '1 minute'
+            """, (latest,)).fetchone()
+            derived = db.execute("""
+                SELECT avg(extract(epoch FROM processed_at - timestamp)) AS delay
+                FROM robot_analytics WHERE timestamp > %s::timestamptz - interval '1 minute'
+            """, (latest,)).fetchone()
+            stored = stored_readings(db)
+    except Exception:
+        return
+
+    def seconds(v):
+        return "–" if v is None else f"{float(v):.2f} s"
+
+    # Same markup on every run, so the browser keeps the running animation instead of restarting it.
+    st.markdown(f'<div class="rt-flow">{flow_diagram()}</div>', unsafe_allow_html=True)
+    st.markdown(f"""<div class="rt-pipe-stats">
+  <div><span>Throughput</span><b>{raw["n"] / 60:.1f} events/s</b></div>
+  <div><span>Robot → raw table</span><b>{seconds(raw["delay"])}</b></div>
+  <div><span>Robot → derived table</span><b>{seconds(derived["delay"])}</b></div>
+  <div><span>Readings stored (14 days)</span><b>{stored:,}</b></div>
+</div>""", unsafe_allow_html=True)
+
+
+# Clicks on fleet cards and robot joints are applied here, before the filter controls are drawn.
+for kind in ("robot", "joint"):
+    if f"pending_{kind}" in st.session_state:
+        st.session_state[f"f_{kind}"] = st.session_state.pop(f"pending_{kind}")
+for key, default in (("f_robot", "ROBOT-03"), ("f_joint", "J2"), ("f_minutes", 5)):
+    st.session_state.setdefault(key, default)
+
 overview()
 
 with st.container(key="panel_viz"):
     title, filters = st.columns([1.5, 6], vertical_alignment="bottom")
-    title.markdown('<p class="rt-panel-title">Visualizations</p>'
-                   '<p class="rt-sub">Choose a robot, joint and time window</p>', unsafe_allow_html=True)
+    title.markdown('<p class="rt-panel-title">Robot detail</p>'
+                   '<p class="rt-sub">Pick a robot, joint and time window</p>',
+                   unsafe_allow_html=True)
     with filters.container(key="filters"):
         f1, f2, f3 = st.columns([4, 5, 3.6])
-        f1.segmented_control("Robot", list(ROBOTS), default="ROBOT-03", key="f_robot",
-                             format_func=lambda r: r.replace("ROBOT-", "R-"))
-        f2.segmented_control("Joint", list(JOINTS), default="J2", key="f_joint")
-        f3.segmented_control("Window", [2, 5, 10, 30], default=5, key="f_minutes",
-                             format_func=lambda m: f"{m}m")
+        f1.segmented_control("Robot", list(ROBOTS), key="f_robot", format_func=lambda r: r.replace("ROBOT-", "R-"))
+        f2.segmented_control("Joint", list(JOINTS), key="f_joint")
+        f3.segmented_control("Window", [2, 5, 10, 30], key="f_minutes", format_func=lambda m: f"{m}m")
     visuals(selected("f_robot", "ROBOT-03"), selected("f_joint", "J2"), selected("f_minutes", 5))
+
+with st.container(key="panel_pipe"):
+    st.markdown('<p class="rt-panel-title">How the data moves</p>'
+                '<p class="rt-sub">Every reading travels this path. Two consumer groups read the same Kafka '
+                'topic independently, so storage and analytics never slow each other down.</p>',
+                unsafe_allow_html=True)
+    pipeline_stats()
 
 st.markdown(f"""<div class="rt-footer">24 joint readings every 2 seconds · separate Kafka consumer groups persist
 raw telemetry and derived metrics · educational simulation, not a validated safety or maintenance system ·

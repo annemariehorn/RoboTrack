@@ -8,6 +8,8 @@ font = "sans serif"
 
 [server]
 headless = true
+# Serves dashboard/static/ (the hero image) at /app/static/.
+enableStaticServing = true
 
 [client]
 toolbarMode = "minimal"
