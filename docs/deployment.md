@@ -6,7 +6,7 @@ The public dashboard, https://robotrack.annemariehorn.com, runs on a small Linux
 
 You need a Linux server (Ubuntu 24.04, about 4 GB of RAM or more, x86 or ARM64) with a public IP. Two tested options:
 
-- **Option A — Oracle Cloud Always Free ($0).** An Ampere ARM server that is free indefinitely. Oracle requires a credit card at sign-up for identity verification. Free capacity is sometimes unavailable in busy regions, and Oracle may reclaim Always Free servers it considers idle (CPU, network and memory all under 20% for 7 days); measured on ARM64 in CI, the whole pipeline uses about 0.55 GB of RAM (Kafka about 370 MB), so with the operating system a 4 GB server sits at roughly 25% memory use, above that line. If Oracle ever emails an idle warning, stop the instance and edit its shape down to 3 GB.
+- **Option A — Oracle Cloud Always Free ($0).** An Ampere ARM server that is free indefinitely. Oracle requires a credit card at sign-up for identity verification. Free capacity is sometimes unavailable in busy regions; if every availability domain reports *Out of capacity*, upgrading the account to **Pay As You Go** usually gets you a server right away, and Always Free resources stay free on it (set a small budget alert under Billing to be safe). Oracle may also reclaim Always Free servers it considers idle (CPU, network and memory all under 20% for 7 days) on free-only accounts. The live server uses about 1.2 GB of its 4 GB (roughly 30%) with two weeks of data stored, above that line.
 - **Option B — Hetzner Cloud (about €6/month).** Simplest and most predictable. Use it if Oracle sign-up or capacity fails.
 
 ### Option A: create an Oracle Cloud Always Free server
@@ -66,11 +66,11 @@ Open https://robotrack.annemariehorn.com. The HTTPS certificate is issued automa
 - **See what is running:** `cd /opt/robotrack && sudo docker compose -f docker-compose.yml -f deploy/vps/compose.vps.yml ps`
 - **Read logs:** add `logs --tail=100 producer` (or `storage`, `analytics`, `retention`, `caddy`) to the same command.
 - **Deployment history:** `sudo journalctl -u robotrack-update --since today`
-- **Updates to Ubuntu:** run `sudo apt update && sudo apt upgrade` occasionally, or enable `unattended-upgrades`.
+- **Updates to Ubuntu:** every month or two, run `sudo apt update && sudo apt upgrade -y && sudo reboot`. The site is down for 2–3 minutes and every service restarts by itself.
 
 ## Storage
 
-At the default rate the pipeline produces about 1 million events per day. The retention service deletes raw and derived rows older than `RETENTION_DAYS` (14 by default, set in `.env`) and records them in the `pipeline_totals` table, so the dashboard's **Events, last 14 days** figure stays exact and levels off once two weeks of data are stored. Kafka keeps 24 hours of messages, and each container's logs are capped at 30 MB. Two weeks of data fits comfortably on the 40 GB disk.
+At the default rate the pipeline produces about 1 million events per day. The retention service deletes raw and derived rows older than `RETENTION_DAYS` (14 by default, set in `.env`) and records them in the `pipeline_totals` table, so the dashboard's **Events, last 14 days** figure stays exact and levels off once two weeks of data are stored. Kafka keeps 24 hours of messages, and each container's logs are capped at 30 MB. Two weeks of data takes about 25 GB including the operating system: the live server's 45 GB Oracle disk sits near 55% once full (a 40 GB Hetzner disk also fits), and usage stays flat after that because PostgreSQL reuses the space of pruned rows.
 
 ## Moving to another host
 
