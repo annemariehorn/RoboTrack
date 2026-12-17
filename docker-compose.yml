@@ -18,6 +18,8 @@ x-app: &app
     EVENT_INTERVAL_SECONDS: ${EVENT_INTERVAL_SECONDS:-2}
     SIMULATION_SEED: ${SIMULATION_SEED:-706}
     RETENTION_DAYS: ${RETENTION_DAYS:-14}
+    # The classifier scores one reading at a time; extra OpenMP threads would only spin and waste CPU.
+    OMP_NUM_THREADS: "1"
   depends_on:
     postgres:
       condition: service_healthy
