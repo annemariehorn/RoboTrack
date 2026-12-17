@@ -1,9 +1,9 @@
 # RoboTrack
-### Real-time industrial robot monitoring and sequential anomaly detection
+### Real-time industrial robot monitoring, anomaly detection and ML fault diagnosis
 
 **Live dashboard:** https://robotrack.annemariehorn.com
 
-RoboTrack is an end-to-end data engineering project for IDS 706 at Duke University. It models joint-level telemetry from four industrial robotic arms, streams each measurement through Apache Kafka, stores raw and derived measurements in PostgreSQL, and presents live fleet diagnostics through Streamlit.
+RoboTrack is an end-to-end data engineering project, first built for IDS 706 at Duke University. It models joint-level telemetry from four industrial robotic arms, streams each measurement through Apache Kafka, stores raw and derived measurements in PostgreSQL, detects and diagnoses faults with a statistical model and a machine-learning classifier, opens maintenance work orders, and presents it all live through Streamlit.
 
 The engineering use case is condition monitoring: an engineer can see how joint motion, mechanical load, temperature and vibration evolve and identify sustained abnormal vibration. All readings are synthetic; this is a demonstration, not a certified safety or maintenance system.
 
@@ -13,7 +13,9 @@ A factory runs four six-axis robotic arms around the clock: one picks and places
 
 Robots rarely fail without warning. A wearing bearing vibrates a little more each day; an overloaded joint runs hot. Caught early, that is a scheduled part swap. Missed, it is an unplanned line stoppage. The difficulty is that "normal" vibration changes constantly with how fast and how hard each joint is working, so a fixed alarm threshold either misses early wear or raises false alarms all day.
 
-RoboTrack treats every joint reading as an event. Readings flow through Kafka so that independent services (one that archives raw telemetry, one that computes health metrics and anomaly scores) each read the full stream at their own pace without slowing the robots' data down. A live dashboard shows maintenance engineers the fleet at a glance and lets them drill into any joint. In the simulation, ROBOT-03's shoulder joint (J2) develops a bearing fault every six minutes and ROBOT-04's elbow (J3) is briefly overloaded; the sequential model flags both within seconds while ignoring normal changes in load.
+RoboTrack treats every joint reading as an event. Readings flow through Kafka so that independent services (one that archives raw telemetry, one that computes health metrics, anomaly scores and a fault diagnosis) each read the full stream at their own pace without slowing the robots' data down. When a joint's condition changes, the analytics service publishes an alert on a second Kafka topic, and a maintenance service turns it into a work order that names the likely cause and the action to take. A live dashboard shows maintenance engineers the fleet, the open work orders and any joint in detail.
+
+In the simulation, four kinds of fault start at random times on random joints, about one every five minutes across the fleet: bearing wear, lubrication loss, gear backlash and overload. Each leaves a different signature across vibration, torque and temperature. The vibration model catches the three that change vibration; the ML classifier also catches lubrication loss, which barely changes vibration at all, and names the cause of every work order.
 
 ## Architecture
 
@@ -25,19 +27,25 @@ flowchart TD
     Kafka -->|robotrack-analytics-v1| Analytics[Analytics consumer]
     Storage --> Raw[(robot_telemetry)]
     Analytics --> Derived[(robot_analytics)]
+    Analytics -->|alert opened / updated / cleared| Alerts["Apache Kafka: robot-alerts"]
+    Alerts -->|robotrack-maintenance-v1| Maintenance[Maintenance consumer]
+    Maintenance --> Orders[(work_orders)]
     subgraph PostgreSQL
         Raw
         Derived
+        Orders
     end
     Retention[Retention service] -.->|prunes rows older than 14 days| Raw
     Retention -.-> Derived
+    Retention -.-> Orders
     Raw --> Dashboard[Streamlit dashboard]
     Derived --> Dashboard
+    Orders --> Dashboard
     Dashboard --> Caddy[Caddy HTTPS proxy]
     Caddy --> Viewer([robotrack.annemariehorn.com])
 ```
 
-**Message key:** Each Kafka record is keyed by `robot_id` so events from a robot are assigned to the same partition and maintain relative order within that partition, preserving each joint's temporal sequence. Different robots may share a partition. The topic has four partitions; the two consumers have different group IDs so both independently receive the full stream.
+**Message key:** Each Kafka record is keyed by `robot_id` so events from a robot are assigned to the same partition and maintain relative order within that partition, preserving each joint's temporal sequence. Different robots may share a partition. The topic has four partitions; the storage and analytics consumers have different group IDs so both independently receive the full stream. The `robot-alerts` topic is keyed the same way, so each work order's updates arrive in order.
 
 ## Quick start
 
@@ -58,7 +66,7 @@ Requirements: Docker Engine/Desktop with Compose v2, a reasonably recent machine
    docker compose up --build -d
    ```
 
-4. Open **http://localhost:8501**. The dashboard begins updating automatically each two seconds. Wait approximately 50 seconds for model warm-up and 72–156 seconds after a fresh producer starts to observe the first simulated bearing fault (ROBOT-03 / J2).
+4. Open **http://localhost:8501**. The dashboard begins updating automatically each two seconds. The vibration model warms up in about 50 seconds and the classifier in 2 minutes; the first simulated fault starts about 3 minutes after the producer, then one every few minutes at random. Its work order appears in the Maintenance section.
 
 5. Verify the services and five-minute streaming requirement:
 
@@ -88,9 +96,16 @@ The simulation is physics-inspired rather than uniform random sampling:
 - Power is approximated using an 8 W idle term plus torque × absolute angular speed in rad/s divided by a nominal efficiency of 0.86.
 - Motor temperature evolves with first-order lag toward a load-dependent steady state.
 - Vibration depends on magnitude of velocity and torque, with autocorrelated sensor noise.
-- A recurring six-minute test scenario includes a gradual bearing-degradation event and a shorter overload.
+- Faults start at random times on random joints (about one every five minutes across the fleet, reproducible per seed) with random duration and severity:
 
-Model coefficients are illustrative assumptions, not manufacturer measurements. `simulated_fault` is ground truth for evaluation only and is not consumed as a predictive feature.
+  | Fault | Duration | Signature |
+  |---|---|---|
+  | Bearing wear | 100–220 s | vibration rises steadily, slight extra heat |
+  | Lubrication loss | 120–260 s | motor heats up and torque creeps up from friction; little vibration |
+  | Gear backlash | 80–180 s | vibration impacts whenever the joint reverses direction |
+  | Overload | 30–80 s | torque and power jump, heat follows |
+
+Model coefficients are illustrative assumptions, not manufacturer measurements. `simulated_fault` is ground truth: it is the training label for the classifier and is used to score work orders, but no model ever receives it as input.
 
 ### Event schema
 
@@ -125,7 +140,12 @@ The analytics consumer retrieves up to 19 earlier measurements for the same run,
 - 20-sample rolling RMS of reported vibration magnitudes
 - Conditional vibration forecast, residual, cumulative anomaly score and alert flag
 
+- Window features and the fault classifier's prediction (likely fault, confidence, smoothed fault probability)
+- Alert state: an alert opens when either detector fires and clears after 40 seconds of normal readings
+
 The primary key also makes analytics retry-safe. Model state is persisted alongside each event, so restarting a consumer does not erase its history. A new producer run receives a new UUID, starts fresh, and warms up independently. No dashboard calculation is required to generate these persisted outputs.
+
+When an alert opens, continues or clears, the analytics consumer publishes it to `robot-alerts` and waits for Kafka's acknowledgement before committing its own offset, so no alert is lost. The maintenance consumer (third consumer group) turns alerts into rows of `work_orders`: likely cause (the fault class with the most classifier probability over the alert's life), confidence, severity, which detector found it, a recommended action, and the simulator's ground truth for scoring. Work order IDs derive from the alert and every update carries its sample index, so redelivered messages are skipped. The retention service closes work orders whose alert stopped updating (for example after a restart).
 
 ## Dashboard
 
@@ -133,10 +153,11 @@ The database-backed Streamlit application refreshes automatically every two seco
 
 - A banner with a rendered image of the robot cell and a live callout for ROBOT-01's shoulder joint.
 - Five summary numbers with short-term trends: events in the last 14 days (plus events in the last minute), active robots, fleet power, mean motor temperature, and flagged joints.
-- Four clickable robot status cards (Normal, Calibrating, Anomaly or Stale) with temperature, power and reporting joints. Clicking a card opens that robot below.
-- A **live robot view**: the selected arm drawn in 2D and posed from its latest joint angles, with each joint ringed by its anomaly status (green, amber when the score is rising, pulsing red when flagged). Clicking a joint selects it for the charts. It is a custom Streamlit component written in TypeScript ([dashboard/robot_view](dashboard/robot_view)), animating between readings in the browser.
+- Four clickable robot status cards (Normal, Calibrating, Anomaly or Stale) with temperature, power and open work orders. Clicking a card opens that robot below.
+- A **live robot view**: the selected arm drawn in 2D and posed from its latest joint angles, with each joint ringed by its status (green, amber when either detector is past half its alert level, pulsing red while an alert is open) and the classifier's likely cause for the selected joint. Clicking a joint selects it for the charts. It is a custom Streamlit component written in TypeScript ([dashboard/robot_view](dashboard/robot_view)), animating between readings in the browser.
+- A **Maintenance** section: open work orders, work orders in the last 24 hours, diagnosis accuracy against the simulator's ground truth, median time open, the latest work orders (each with cause, confidence, severity, recommended action and whether the diagnosis was right; click one to inspect that joint), and a chart of causes over the last 7 days.
 - Pill selectors for robot, joint and time window.
-- Six charts: motor temperature with rolling mean, joint position, torque by joint, vibration (10-second means) with rolling RMS, predicted versus observed vibration, and the cumulative anomaly score against its alert threshold.
+- Seven detail charts: motor temperature with rolling mean, joint position, torque by joint, vibration (10-second means) with rolling RMS, predicted versus observed vibration, the cumulative anomaly score against its alert threshold, and the classifier's fault probability against its alert level.
 - Expandable tables of the latest persisted derived results and raw readings.
 - An animated pipeline diagram with live throughput and how long a reading takes to reach the raw and derived tables.
 - Explicit stale-data and database-unavailable states rather than invented readings.
@@ -160,22 +181,45 @@ score_t = min(15, max(0, score_(t-1) + (residual_t - 0.12) / 0.09))
 
 It learns the baseline during the first 25 observations per joint (about 50 seconds at default cadence). Thereafter, baseline updates use EWMA with alpha=0.15 only when the residual and score are not suspicious. The detector raises an alert at a cumulative score of 8. All model thresholds are simulation design assumptions. The current mechanical load is known, but current measured vibration is not used to form its own prediction.
 
+## Machine learning: fault classifier
+
+The vibration model answers "is something wrong?" but not "what?", and it cannot see faults that barely change vibration. A gradient-boosted tree classifier (scikit-learn `HistGradientBoostingClassifier`, [robotrack/models/fault_classifier.joblib](robotrack/models/fault_classifier.joblib), 0.6 MB) adds both.
+
+- **Input:** 10 features from the joint's last 20 readings (40 seconds), computed by the same code live and offline ([robotrack/analytics.py](robotrack/analytics.py)): mean, recent mean and trend of the vibration forecast residual; vibration variability; extra vibration when the joint reverses direction versus when it moves fast; torque relative to the joint's learned normal; temperature above its learned normal and its trend; the cumulative anomaly score; and the joint number. Normal torque and temperature are slow per-joint baselines that only learn while the vibration model sees nothing unusual.
+- **Output:** probabilities for normal, bearing wear, lubrication loss, gear backlash and overload, on every reading after a 2-minute warm-up.
+- **Training:** `python -m scripts.train_classifier` replays 20 simulated hours (seeds 1–10) through the live analytics code, keeps 1 in 5 normal readings, and weights classes by frequency because faults are rare.
+- **Alerting:** the fault probability is smoothed (EWMA, weight 0.2) and opens an alert at 85%. These two settings were tuned on seeds 901–903, which cut false work orders from about 330 to about 8 a day.
+- **Live cost:** about 3 ms per reading.
+
 ### Evaluation
 
-Run `python -m scripts.evaluate` to reproduce the evaluation. We use five seeds separate from the default demonstration seed, two six-minute cycles per seed, and exclude each joint's warm-up window.
+`python -m scripts.evaluate` replays 10 simulated hours on five seeds (911–915) that were used for neither training nor tuning, through exactly the code the live consumers run. Results are stored in [docs/model-evaluation.json](docs/model-evaluation.json).
+
+**The alert system as the maintenance team sees it** (vibration model + classifier → work orders):
+
+| Fault | Faults | Caught by vibration model alone | Work order opened | Cause correct | Median time to work order |
+|---|---:|---:|---:|---:|---:|
+| Bearing wear | 26 | 25 | 26 | 26 | 21 s |
+| Lubrication loss | 27 | 0 | 27 | 27 | 26 s |
+| Gear backlash | 36 | 36 | 36 | 36 | 4 s |
+| Overload | 35 | 35 | 35 | 35 | 2 s |
+| **All** | **124** | **96** | **124** | **124** | **8 s** |
+
+False work orders (opened when no fault was present): 2 in 10 hours, about 5 a day, against roughly 300 real faults a day at this simulation's accelerated rate.
+
+**Reading by reading:**
 
 | Metric | Result |
 |---|---:|
-| Evaluated joint readings | 40,200 |
-| Precision | 86.94% |
-| Recall | 94.52% |
-| False-positive rate | 0.22% |
-| MAE (all evaluated readings) | 0.0780 mm/s |
-| MAE (normal readings only) | 0.0539 mm/s |
-| Detected fault episodes | 20 / 20 |
-| Mean detection delay | 3.4 seconds |
+| Classifier accuracy (5 classes) | 99.3% |
+| Classifier macro F1 | 0.887 |
+| Vibration model precision / recall | 93.0% / 56.1% |
+| Vibration model false-positive rate | 0.08% |
+| Forecast MAE (normal readings) | 0.073 mm/s |
 
-Results are stored in [docs/model-evaluation.json](docs/model-evaluation.json). The false positives include alert persistence after a fault resolves, which is consistent with the CUSUM design. Although these results demonstrate detection of known synthetic faults, the evaluation uses the same hypothetical simulator family and fixed fault patterns. It is not an unbiased estimate of real-world equipment failure performance; real sensor calibration and validation are future work.
+The vibration model's reading-level recall is low by design now: it never fires on lubrication loss, and on gradual faults it fires only once vibration has clearly drifted. Per-reading classifier errors are mostly the first and last seconds of a fault, when its signature is still weak; votes over an alert's whole life smooth these out, which is why every work order's cause was right.
+
+**Limitations:** these numbers come from the same simulator family the model was trained on, with four fault types whose signatures were designed to be distinguishable, so they say the pipeline works end to end, not how it would perform on a real robot. Real equipment would need labelled maintenance history, calibration per robot and evaluation on fault types the model has never seen.
 
 ## Tests and demonstration
 
@@ -185,13 +229,13 @@ python -m pytest -q
 python -m scripts.evaluate
 ```
 
-The tests cover schema/identity, physics-inspired power consistency, simulated stream duration, rolling results, warm-up, sustained drift detection, exclusion of ground-truth labels from forecasts, and which services a deploy restarts. GitHub Actions additionally runs a real Docker Compose integration test and checks that both tables and joined event counts grow for at least five minutes.
+The tests cover schema/identity, physics-inspired power consistency, simulated stream duration, random fault scheduling, rolling results, warm-up, sustained drift detection, exclusion of ground-truth labels from forecasts and classifier features, the alert state machine, work-order rules including redelivered messages, the saved model, a held-out simulation, and which services a deploy restarts. GitHub Actions additionally runs a real Docker Compose integration test and checks that both tables and joined event counts grow for at least five minutes.
 
 ### Recorded end-to-end run (December 5, 2026)
 
 The first local integration run used actual Apache Kafka 3.9.1, PostgreSQL 16.2, both consumers and Streamlit 1.42.2. Both tables grew from 168 to 3,840 rows over **305.01 seconds** (3,672 new records in each table); every sampled checkpoint showed matching event IDs across the tables. The run ended with 76 flagged observations, and the Streamlit test harness confirmed five metrics and six charts without exceptions. See [the timestamped integration log](docs/integration-run.jsonl).
 
-GitHub Actions repeats this on every push: it starts the Docker Compose stack, checks that both tables keep growing for 305 seconds, and renders the dashboard against the live tables. It also checks that the public-server configuration exposes only the HTTPS proxy, that the retention service is running and that the running event count matches the table.
+GitHub Actions repeats this on every push: it starts the Docker Compose stack, checks that both tables keep growing for 305 seconds, and renders the dashboard against the live tables. It also checks that the public-server configuration exposes only the HTTPS proxy, that the retention service is running, that the running event count matches the table, that the alerts topic, maintenance consumer and work orders table exist, and that the classifier is loaded and writing predictions.
 
 ## Public deployment
 
@@ -206,15 +250,17 @@ Server setup is one command ([deploy/vps/setup.sh](deploy/vps/setup.sh)); step-b
 ## Project files
 
 ```text
-robotrack/                Generator, Kafka producer, two consumers, analytics model, retention
+robotrack/                Generator, Kafka producer, three consumers, analytics and alert logic, retention
+robotrack/models/        Trained fault classifier
 database/init.sql        Typed PostgreSQL schema and indexes
 dashboard/app.py         Streamlit application
 dashboard/robot_view/    Live robot view: TypeScript Streamlit component
 dashboard/static/        Banner image (served by Streamlit)
-scripts/evaluate.py      Reproducible model evaluation
+scripts/train_classifier.py  Train the fault classifier
+scripts/evaluate.py      Reproducible evaluation on held-out seeds
 scripts/verify_pipeline.py  Five-minute integration verification
 tests/                   Unit tests
-docker-compose.yml       Apache Kafka, PostgreSQL, producer, consumers, dashboard
+docker-compose.yml       Apache Kafka (2 topics), PostgreSQL, producer, 3 consumers, retention, dashboard
 deploy/vps/              Public-server setup, HTTPS proxy and automatic deployment
 docs/                    Deployment and evaluation evidence
 .github/workflows/       Unit and Docker Compose integration tests
@@ -222,4 +268,4 @@ docs/                    Deployment and evaluation evidence
 
 ## Outcome and limitations
 
-RoboTrack demonstrates a full event-driven path from synthetic industrial joint readings to a database-backed monitoring interface, incorporating persisted real-time metrics and sequential anomaly detection. It runs continuously on a public HTTPS server with bounded storage and automatic deployment of tested commits. It is still a small-scale single-broker system, not a high-availability architecture: one server failure takes the dashboard offline until it restarts. Solid next steps include calibration with real vibration data, supervised evaluation on previously unseen fault regimes, uptime monitoring and a replicated Kafka cluster.
+RoboTrack demonstrates a full event-driven path from synthetic industrial joint readings to a database-backed monitoring interface, incorporating persisted real-time metrics, sequential anomaly detection, a machine-learning fault classifier and automatically maintained work orders. It runs continuously on a public HTTPS server with bounded storage and automatic deployment of tested commits. It is still a small-scale single-broker system, not a high-availability architecture: one server failure takes the dashboard offline until it restarts. Solid next steps include calibration with real vibration data, evaluating the classifier on fault types it was not trained on, letting technicians close work orders with what they found (which would become new training labels), uptime monitoring and a replicated Kafka cluster.

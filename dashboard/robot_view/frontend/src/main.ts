@@ -9,8 +9,12 @@ interface Joint {
   temp: number | null;
   vibration: number | null;
   score: number | null;
-  anomaly: boolean;
+  anomaly: boolean;       // an alert is open (vibration model or fault classifier)
   calibrating: boolean;
+  elevated?: boolean;     // either detector is past half its alert level
+  cause?: string | null;  // classifier's most likely fault, when it sees one
+  confidence?: number | null;
+  mlReady?: boolean;
 }
 
 interface Args {
@@ -28,7 +32,7 @@ const NAMES: Record<string, string> = {
   J1: "Base rotation", J2: "Shoulder", J3: "Elbow", J4: "Forearm roll", J5: "Wrist", J6: "Tool flange",
 };
 const STATUS_TEXT: Record<Status, string> = {
-  normal: "Normal", elevated: "Score rising", anomaly: "Anomaly", calibrating: "Calibrating", offline: "No data",
+  normal: "Normal", elevated: "Watch", anomaly: "Alert open", calibrating: "Calibrating", offline: "No data",
 };
 const HUB_R: Record<string, number> = { J1: 13, J2: 30, J3: 26, J4: 16, J5: 19, J6: 13 };
 const LABEL_AT: Record<string, Pt> = {                // label offset from each joint
@@ -57,7 +61,7 @@ function status(j: Joint | undefined, threshold: number): Status {
   if (!j || j.position === null) return "offline";
   if (j.calibrating || j.score === null) return "calibrating";
   if (j.anomaly) return "anomaly";
-  return j.score >= threshold * 0.5 ? "elevated" : "normal";
+  return j.elevated || j.score >= threshold * 0.5 ? "elevated" : "normal";
 }
 
 // ---------------------------------------------------------------- static drawing
@@ -67,6 +71,7 @@ root.innerHTML = `
   <div class="stage"></div>
   <div class="readout">
     <div class="who"><span class="jid" id="jid"></span><span id="jname"></span><span class="pill" id="pill"></span></div>
+    <div class="cause" id="cause"></div>
     <div class="nums">
       <div><span>Angle</span><b id="vpos"></b></div>
       <div><span>Motor temp</span><b id="vtemp"></b></div>
@@ -250,6 +255,11 @@ function paintStatus() {
   const pill = document.getElementById("pill")!;
   pill.textContent = STATUS_TEXT[s];
   pill.className = `pill ${s}`;
+  const cause = document.getElementById("cause")!;
+  if (!j?.mlReady) cause.innerHTML = "Fault classifier warming up";
+  else if (j.cause) cause.innerHTML = `Likely cause: <b>${j.cause}</b> · ${Math.round((j.confidence ?? 0) * 100)}%`;
+  else cause.innerHTML = "No fault pattern recognised";
+  cause.className = `cause${j?.cause ? " found" : ""}`;
   document.getElementById("vpos")!.textContent = fmt(j?.position ?? null, 1, "°");
   document.getElementById("vtemp")!.textContent = fmt(j?.temp ?? null, 1, "°C");
   document.getElementById("vvib")!.textContent = fmt(j?.vibration ?? null, 2, "mm/s");

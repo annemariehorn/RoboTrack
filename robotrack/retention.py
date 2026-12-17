@@ -12,6 +12,7 @@ import signal
 import time
 
 from robotrack.config import connect_db
+from robotrack.schema import ensure as ensure_schema
 from robotrack.totals import ensure
 
 BATCH = 5000
@@ -46,7 +47,19 @@ def prune(db, days, batch=BATCH):
             if n < batch:
                 break
         deleted[table] = total
+    with db.transaction():
+        deleted["work_orders"] = db.execute(
+            "DELETE FROM work_orders WHERE opened_at < now() - %s * interval '1 day'", (days,)).rowcount
     return deleted
+
+
+def close_stale(db, minutes=10):
+    """Close work orders whose alert stopped updating, e.g. because the stream restarted mid-alert."""
+    with db.transaction():
+        return db.execute(
+            """UPDATE work_orders SET status = 'closed', closed_at = last_update_at
+               WHERE status = 'open' AND last_update_at < now() - %s * interval '1 minute'""",
+            (minutes,)).rowcount
 
 
 def main():
@@ -63,6 +76,7 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     with connect_db() as db:
+        ensure_schema(db)
         ensure(db)
         log.info("Retention %s", f"{days:g} days" if days > 0 else "disabled")
         while running:
@@ -70,6 +84,8 @@ def main():
                 deleted = prune(db, days)
                 if any(deleted.values()):
                     log.info("Pruned %s", deleted)
+            if closed := close_stale(db):
+                log.info("Closed %d stale work orders", closed)
             for _ in range(int(every)):
                 if not running:
                     break

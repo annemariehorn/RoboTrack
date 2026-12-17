@@ -3,3 +3,4 @@ psycopg[binary]==3.2.6
 streamlit==1.42.2
 plotly==6.0.0
 pandas==2.2.3
+scikit-learn==1.9.1

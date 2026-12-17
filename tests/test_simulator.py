@@ -5,7 +5,7 @@ from uuid import UUID
 
 import pytest
 
-from robotrack.generator import Simulator, Telemetry
+from robotrack.generator import FAULTS, FIRST_FAULT_AFTER, Simulator, Telemetry
 from robotrack.storage_consumer import COLUMNS
 
 
@@ -24,18 +24,29 @@ def test_batch_has_every_robot_joint_and_valid_schema():
         assert isclose(e.power_w, 8 + e.torque_nm * abs(radians(e.velocity_deg_s)) / 0.86, abs_tol=.003)
 
 
-def test_stream_continuity_and_scheduled_faults_for_five_minutes():
+def test_stream_continuity_for_five_minutes():
     s = Simulator()
     ids = set()
-    faults = set()
     for idx in range(151):
         batch = list(s.batch())
         assert all(e.sample_index == idx for e in batch)
         assert len(batch) == 24
         ids.update(e.event_id for e in batch)
-        faults.update(e.simulated_fault for e in batch)
     assert len(ids) == 151 * 24
-    assert faults == {"none", "bearing_degradation", "overload"}
+
+
+def test_random_faults_cover_every_type_and_repeat_per_seed():
+    def run(seed):
+        s, seen = Simulator(seed), []
+        for _ in range(3 * 1800):  # three hours
+            for e in s.batch():
+                if e.simulated_fault != "none":
+                    seen.append((e.sample_index, e.robot_id, e.joint_id, e.simulated_fault))
+        return seen
+    seen = run(3)
+    assert {f for *_, f in seen} == set(FAULTS)
+    assert min(i for i, *_ in seen) * 2 >= FIRST_FAULT_AFTER   # normal running first, for model warm-up
+    assert seen == run(3)
 
 
 def test_seed_reproduces_values_but_not_event_identity():

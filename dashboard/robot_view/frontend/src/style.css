@@ -41,6 +41,9 @@ html, body { margin: 0; background: transparent; color: var(--text);
 .pill.elevated { color: var(--warn); background: rgba(232, 177, 69, 0.12); }
 .pill.anomaly { color: var(--bad); background: rgba(255, 107, 94, 0.12); }
 .pill.calibrating, .pill.offline { color: var(--muted); background: rgba(255, 255, 255, 0.06); }
+.cause { margin-top: 6px; font-size: 0.8rem; color: var(--muted); }
+.cause b { color: var(--text); font-weight: 700; }
+.cause.found b { color: var(--bad); }
 .nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
 .nums div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .nums span { font-size: 0.7rem; color: var(--muted); }

@@ -28,6 +28,16 @@ jobs:
       - run: docker compose up -d --build
       - run: docker compose exec -T analytics python -m scripts.verify_pipeline --seconds 305
       - run: docker compose exec -T dashboard python -m scripts.check_dashboard
+      - name: Alerts topic, maintenance consumer and work orders table exist
+        run: |
+          docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list | grep -qx robot-alerts
+          docker compose ps --status running maintenance | grep -q maintenance
+          docker compose exec -T postgres psql -U robotrack -d robotrack -tAc "SELECT to_regclass('work_orders') IS NOT NULL" | grep -qx t
+      - name: Fault classifier is loaded and writing predictions
+        run: |
+          docker compose logs analytics | grep -q "Fault classifier loaded"
+          docker compose exec -T postgres psql -U robotrack -d robotrack -tAc \
+            "SELECT count(*) > 0 FROM robot_analytics WHERE ml_label IS NOT NULL" | grep -qx t
       - name: Retention service is running and its totals table exists
         run: |
           docker compose ps --status running retention | grep -q retention

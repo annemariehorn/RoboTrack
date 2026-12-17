@@ -17,6 +17,18 @@ AMPLITUDE = (50, 36, 42, 55, 28, 65)
 RATED_TORQUE = (62, 95, 75, 24, 18, 12)
 TASK_LOAD = (0.72, 0.55, 0.64, 0.9)
 
+# Fault types, each with a range of durations in seconds. Each one leaves a different
+# signature across the sensors, which is what the ML classifier learns to tell apart.
+FAULTS = {
+    "bearing_wear": (100, 220),      # vibration grows steadily, slight extra heat
+    "lubrication_loss": (120, 260),  # friction: motor heats up, torque creeps up
+    "gear_backlash": (80, 180),      # vibration impacts each time the joint reverses
+    "overload": (30, 80),            # torque and power jump, heat follows
+}
+FIRST_FAULT_AFTER = 160          # seconds of normal running after a (re)start
+MEAN_FAULT_INTERVAL = 300        # seconds between fault onsets across the fleet (random)
+MIN_FAULT_GAP = 60
+
 
 @dataclass(frozen=True)
 class Telemetry:
@@ -40,23 +52,50 @@ class Telemetry:
         return asdict(self)
 
 
+@dataclass
+class Fault:
+    kind: str
+    start: int         # sample index
+    length: int        # samples
+    severity: float    # 0.7 (mild) to 1.3 (severe)
+
+    def progress(self, index):
+        return (index - self.start) / self.length
+
+
 class Simulator:
     def __init__(self, seed: int = 706, interval: float = 2.0):
         if interval <= 0:
             raise ValueError("interval must be positive")
         self.random = Random(seed)
+        self.schedule = Random(seed * 7919 + 17)  # separate stream: fault timing never shifts sensor noise
         self.interval = interval
         self.run_id = str(uuid4())
         self.index = 0
         self.temperature = {}
         self.residual = {}
+        self.faults = {}
+        self.next_fault = round(FIRST_FAULT_AFTER / interval)
+
+    def _start_faults(self):
+        """Begin a random fault on a random healthy joint at random intervals (deterministic per seed)."""
+        if self.index < self.next_fault:
+            return
+        healthy = [(r, j) for r in ROBOTS for j in JOINTS if (r, j) not in self.faults]
+        key = self.schedule.choice(healthy)
+        kind = self.schedule.choice(list(FAULTS))
+        low, high = FAULTS[kind]
+        self.faults[key] = Fault(kind, self.index, round(self.schedule.uniform(low, high) / self.interval),
+                                 self.schedule.uniform(0.7, 1.3))
+        gap = max(MIN_FAULT_GAP, self.schedule.expovariate(1 / MEAN_FAULT_INTERVAL))
+        self.next_fault = self.index + round(gap / self.interval)
 
     def batch(self, timestamp=None):
         """Yield one synchronized observation per each of the 24 joints."""
         timestamp = timestamp or datetime.now(timezone.utc)
         t = self.index * self.interval
-        # Recurring 6-minute scenario, with an initial 72s of normal data.
-        cycle = t % 360
+        self.faults = {k: f for k, f in self.faults.items() if f.progress(self.index) < 1}
+        self._start_faults()
         for r, (robot, task) in enumerate(ROBOTS.items()):
             for j, joint in enumerate(JOINTS):
                 key = (robot, joint)
@@ -70,16 +109,28 @@ class Simulator:
                 power = 8 + torque * abs(radians(velocity)) / 0.86
                 fault = "none"
                 extra_vib = extra_heat = 0.0
-                # One gradual degradation and one short overload per cycle.
-                if key == ("ROBOT-03", "J2") and 72 <= cycle < 156:
-                    fault = "bearing_degradation"
-                    extra_vib = min(2.3, (cycle - 72) * 0.065 + 0.12)
-                    extra_heat = 9.0
-                if key == ("ROBOT-04", "J3") and 204 <= cycle < 244:
-                    fault = "overload"
-                    extra_vib = 1.25
-                    extra_heat = 14.0
-                    torque *= 1.45
+                active = self.faults.get(key)
+                if active:
+                    fault = active.kind
+                    p, s = active.progress(self.index), active.severity
+                    max_speed = AMPLITUDE[j] * omega
+                    if fault == "bearing_wear":
+                        extra_vib = s * (0.15 + 1.9 * p)
+                        extra_heat = s * 4.0 * p
+                    elif fault == "lubrication_loss":
+                        torque *= 1 + 0.14 * s * p
+                        extra_heat = s * 17.0 * p
+                        extra_vib = s * 0.3 * p
+                    elif fault == "gear_backlash":
+                        # Impacts when the joint changes direction (speed near zero).
+                        reversing = abs(velocity) < 0.3 * max_speed
+                        extra_vib = s * (1.5 * self.random.uniform(0.6, 1.0) if reversing else 0.12)
+                        torque *= 1 + 0.06 * s * sin(7 * phase)
+                        extra_heat = s * 2.0
+                    elif fault == "overload":
+                        torque *= 1 + 0.5 * s
+                        extra_vib = s * 0.55
+                        extra_heat = s * 12.0 * min(1.0, 3 * p)
                     power = 8 + torque * abs(radians(velocity)) / 0.86
                 residual = 0.65 * self.residual.get(key, 0) + self.random.gauss(0, 0.055)
                 self.residual[key] = residual

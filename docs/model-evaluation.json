@@ -1,23 +1,104 @@
 {
   "seeds": [
-    901,
-    902,
-    903,
-    904,
-    905
+    911,
+    912,
+    913,
+    914,
+    915
   ],
-  "duration_per_seed_seconds": 720,
-  "evaluated_events": 40200,
-  "true_positives": 586,
-  "false_positives": 88,
-  "true_negatives": 39492,
-  "false_negatives": 34,
-  "precision": 0.8694362017804155,
-  "recall": 0.9451612903225807,
-  "false_positive_rate": 0.002223345123799899,
-  "mae_mm_s": 0.07802944166700167,
-  "normal_mae_mm_s": 0.05392988026503111,
-  "fault_episodes": 20,
-  "detected_episodes": 20,
-  "mean_detection_delay_seconds": 3.4
+  "duration_per_seed_seconds": 7200,
+  "classifier": {
+    "trained_on": "seeds 1-10, 2 h each",
+    "trained": "2026-12-17",
+    "sklearn": "1.9.1"
+  },
+  "evaluated_events": 429000,
+  "true_positives": 4597,
+  "false_positives": 346,
+  "true_negatives": 420457,
+  "false_negatives": 3600,
+  "precision": 0.9300020230629172,
+  "recall": 0.5608149322923021,
+  "false_positive_rate": 0.0008222374840483552,
+  "mae_mm_s": 0.07923057821644906,
+  "normal_mae_mm_s": 0.07338241682655114,
+  "classifier_readings": 424800,
+  "classifier_accuracy": 0.9928531073446327,
+  "classifier_macro_f1": 0.886966738586006,
+  "confusion_matrix": {
+    "none": {
+      "none": 413908,
+      "bearing_wear": 1370,
+      "lubrication_loss": 1035,
+      "gear_backlash": 248,
+      "overload": 42
+    },
+    "bearing_wear": {
+      "none": 100,
+      "bearing_wear": 1939,
+      "lubrication_loss": 1,
+      "gear_backlash": 2,
+      "overload": 1
+    },
+    "lubrication_loss": {
+      "none": 152,
+      "bearing_wear": 4,
+      "lubrication_loss": 2557,
+      "gear_backlash": 9,
+      "overload": 0
+    },
+    "gear_backlash": {
+      "none": 23,
+      "bearing_wear": 5,
+      "lubrication_loss": 35,
+      "gear_backlash": 2428,
+      "overload": 0
+    },
+    "overload": {
+      "none": 2,
+      "bearing_wear": 6,
+      "lubrication_loss": 0,
+      "gear_backlash": 1,
+      "overload": 932
+    }
+  },
+  "fault_episodes": 124,
+  "episodes_detected_by_vibration_model": 96,
+  "episodes_with_work_order": 124,
+  "work_order_recall": 1.0,
+  "work_orders_with_correct_cause": 124,
+  "diagnosis_accuracy": 1.0,
+  "median_seconds_to_work_order": 8.0,
+  "false_work_orders": 2,
+  "false_work_orders_per_day": 4.800000000000001,
+  "by_fault_type": {
+    "bearing_wear": {
+      "episodes": 26,
+      "vibration_model_detected": 25,
+      "work_order_opened": 26,
+      "cause_correct": 26,
+      "median_seconds_to_work_order": 21.0
+    },
+    "lubrication_loss": {
+      "episodes": 27,
+      "vibration_model_detected": 0,
+      "work_order_opened": 27,
+      "cause_correct": 27,
+      "median_seconds_to_work_order": 26
+    },
+    "gear_backlash": {
+      "episodes": 36,
+      "vibration_model_detected": 36,
+      "work_order_opened": 36,
+      "cause_correct": 36,
+      "median_seconds_to_work_order": 4.0
+    },
+    "overload": {
+      "episodes": 35,
+      "vibration_model_detected": 35,
+      "work_order_opened": 35,
+      "cause_correct": 35,
+      "median_seconds_to_work_order": 2
+    }
+  }
 }

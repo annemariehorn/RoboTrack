@@ -18,7 +18,7 @@ Use this list before submitting the GitHub repository and dashboard links on Can
 2. Open the dashboard; allow its telemetry count to increase without reloading.
 3. Show the fleet's four robots, select ROBOT-03 / J2, and inspect temperature/motion/torque/vibration.
 4. Explain that raw and analytics consumers independently read the same Kafka topic and persist two tables.
-5. Observe a recurring simulated bearing fault (72–156 seconds into each six-minute producer cycle); show the divergence between predicted and measured vibration and the rising cumulative score.
+5. Wait for a simulated fault (one starts every few minutes at random) and open its work order in the Maintenance section; for a vibration fault, show the divergence between predicted and measured vibration and the rising cumulative score, and for lubrication loss show that only the classifier flags it.
 6. Run the verification script uninterrupted for 305 seconds and show both counts increasing and matching.
 7. Show model evaluation and explain that simulation assumptions and injected fault patterns limit generalization to real equipment.
 8. Open https://robotrack.annemariehorn.com in a private browser window (no login or installation needed) and check that it keeps refreshing.

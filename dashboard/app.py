@@ -5,6 +5,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import base64
+import json
 from datetime import datetime, timezone
 from html import escape
 
@@ -12,7 +13,8 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from robotrack.analytics import ALARM_THRESHOLD, WARMUP
+from robotrack.analytics import ALARM_THRESHOLD, ALERT_ML_PROBABILITY, ML_WARMUP, WARMUP
+from robotrack.maintenance import label as cause_label
 from robotrack.config import connect_db
 from robotrack.generator import ROBOTS, JOINTS
 from robot_view import robot_view
@@ -178,6 +180,33 @@ st.markdown(f"""
 .rt-robot-go {{margin-top: 12px; font-size: .76rem; font-weight: 600; color: {MUTED};}}
 .rt-robot.sel .rt-robot-go {{color: {ACCENT};}}
 
+/* Maintenance work orders */
+.st-key-panel_maint {{background: {PANEL}; border: 1px solid {LINE}; border-radius: 22px; padding: 22px 24px 24px;
+  margin-bottom: 18px;}}
+.st-key-wo_list {{gap: 8px !important;}}
+[class*="st-key-wo_"]:not(.st-key-wo_list) {{position: relative;}}
+[class*="st-key-wo_"]:not(.st-key-wo_list) [data-testid="stElementContainer"]:has(.stButton) {{position: absolute;
+  inset: 0; z-index: 2; margin: 0;}}
+[class*="st-key-wo_"] .stButton, [class*="st-key-wo_"] .stButton button {{width: 100%; height: 100%;}}
+[class*="st-key-wo_"] .stButton button {{opacity: 0; cursor: pointer;}}
+.rt-wo {{display: grid; grid-template-columns: 1.05fr 1.25fr 1.5fr .8fr 1.25fr 1.25fr; gap: 6px 14px;
+  align-items: center; background: {CARD}; border: 1px solid {LINE}; border-radius: 14px; padding: 12px 16px;
+  transition: border-color .2s;}}
+[class*="st-key-wo_"]:hover .rt-wo {{border-color: #45452A;}}
+.rt-wo.sel {{border-color: rgba(232, 225, 69, .55);}}
+.rt-wo span {{display: block; color: {MUTED}; font-size: .7rem;}}
+.rt-wo b {{color: {TEXT}; font-size: .86rem; font-weight: 650;}}
+.rt-wo .num {{color: {ACCENT}; font-weight: 800; letter-spacing: .02em;}}
+.rt-wo .act {{grid-column: 1 / -1; color: {MUTED}; font-size: .8rem; border-top: 1px dashed {LINE}; padding-top: 7px;}}
+.rt-wo .ok {{color: {GOOD};}}
+.rt-wo .miss {{color: {BAD};}}
+.rt-sev {{display: inline-block; border-radius: 999px; padding: 2px 9px; font-size: .72rem; font-weight: 700;}}
+.rt-sev.High {{color: {BAD}; background: rgba(255, 107, 94, .12);}}
+.rt-sev.Medium {{color: #E8B145; background: rgba(232, 177, 69, .12);}}
+.rt-sev.Low {{color: {MUTED}; background: rgba(255, 255, 255, .06);}}
+.rt-empty {{color: {MUTED}; font-size: .88rem; padding: 18px; border: 1px dashed {LINE}; border-radius: 14px;
+  text-align: center;}}
+
 /* Pipeline diagram */
 .st-key-panel_pipe {{background: {PANEL}; border: 1px solid {LINE}; border-radius: 22px; padding: 22px 24px 24px;
   margin-bottom: 18px;}}
@@ -206,6 +235,7 @@ st.markdown(f"""
   .rt-stats b {{font-size: 1.15rem;}}
   .rt-demo {{right: 12px; top: 12px;}}
   .rt-pipe-stats {{grid-template-columns: repeat(2, minmax(0, 1fr));}}
+  .rt-wo {{grid-template-columns: 1fr 1fr;}}
 }}
 .rt-footer {{color: {FAINT}; font-size: .78rem; text-align: center; padding-top: 10px;}}
 .rt-footer a {{color: {MUTED} !important;}}
@@ -294,18 +324,32 @@ def selected(key, default):
     return default if value is None else value
 
 
+def hero_stats():
+    """Headline numbers from the held-out evaluation (docs/model-evaluation.json)."""
+    try:
+        r = json.loads((Path(__file__).resolve().parents[1] / "docs" / "model-evaluation.json").read_text())
+        stats = [(f"{r['episodes_with_work_order']} / {r['fault_episodes']}", "faults caught"),
+                 (f"{r['median_seconds_to_work_order']:.0f} s", "median time to a work order"),
+                 (f"{r['diagnosis_accuracy']:.0%}", "diagnosed correctly")]
+    except (OSError, KeyError, TypeError, ValueError):
+        return ""
+    return "".join(f"<div><b>{v}</b><span>{t}</span></div>" for v, t in stats)
+
+
+HERO_STATS = hero_stats()
+
+
 def hero(callout=""):
     st.markdown(f"""
 <div class="rt-hero">
   <div class="rt-hero-copy">
     <div class="rt-kicker">PREDICTIVE MAINTENANCE</div>
     <div class="rt-h1">Real-time condition monitoring for a robot fleet</div>
-    <p class="rt-lede">RoboTrack reads all 24 joints across the fleet every two seconds. When vibration starts to
-    drift, you see which robot and which joint, so the repair goes on the maintenance schedule instead of
-    interrupting a shift.</p>
-    <div class="rt-stats"><div><b>3.4 s</b><span>average time to flag a fault</span></div>
-      <div><b>20 / 20</b><span>faults caught</span></div><div><b>0.2%</b><span>false alarms</span></div></div>
-    <div class="rt-note">Results from simulation testing on held-out runs of a modeled four-robot cell.</div>
+    <p class="rt-lede">RoboTrack reads all 24 joints across the fleet every two seconds. When a joint starts to
+    wear, it opens a work order naming the robot, the joint and the likely cause, so the repair goes on the
+    maintenance schedule instead of interrupting a shift.</p>
+    <div class="rt-stats">{HERO_STATS}</div>
+    <div class="rt-note">Simulation testing: 10 hours of held-out runs of a modeled four-robot cell.</div>
   </div>
   <span class="rt-demo">● Live demo · simulated fleet</span>
   {callout}
@@ -319,7 +363,7 @@ def joint_state(rows):
     row = rows.iloc[0]
     if row.model_count <= WARMUP:
         return "calibrating"
-    return "anomaly" if row.anomaly else "normal"
+    return "anomaly" if row.alert_active else "normal"
 
 
 def pick(kind, value):
@@ -362,11 +406,17 @@ def overview():
             ).fetchone()["n"]
             states = frame(db, """
                 SELECT DISTINCT ON (robot_id, joint_id) robot_id, joint_id, timestamp,
-                    anomaly, anomaly_score, model_count
+                    anomaly, anomaly_score, model_count, alert_active
                 FROM robot_analytics
                 WHERE timestamp >= %s::timestamptz - interval '30 seconds'
                 ORDER BY robot_id, joint_id, timestamp DESC
             """, (summary["latest_derived"],))
+            try:
+                open_orders = frame(db, "SELECT robot_id, count(*) AS n FROM work_orders WHERE status = 'open' "
+                                        "GROUP BY robot_id")
+            except Exception:  # table not created yet (first start after an upgrade)
+                db.rollback()
+                open_orders = pd.DataFrame(columns=["robot_id", "n"])
     except Exception:
         hero()
         st.error("Unable to read PostgreSQL. Check that the database and pipeline services are running.")
@@ -399,7 +449,7 @@ def overview():
         now_utc = pd.Timestamp.now(tz="UTC")
         fresh = fleet[fleet.timestamp >= now_utc - pd.Timedelta(seconds=15)]
         recent = states if states.empty else states[states.timestamp >= now_utc - pd.Timedelta(seconds=15)]
-        alerts = 0 if recent.empty else int(recent.anomaly.sum())
+        alerts = 0 if recent.empty else int(recent.alert_active.sum())
         temp_now, power_now = fleet.motor_temperature_c.mean(), fleet.power_w.sum()
         temp_before = None if earlier.empty else earlier.motor_temperature_c.mean()
         power_before = None if earlier.empty else earlier.power_w.sum()
@@ -427,9 +477,10 @@ def overview():
                          delta=None if temp_before is None else f"{temp_now - temp_before:+.1f} °C vs 5 min ago",
                          delta_color="inverse")
                 e.metric(":material/vibration: Flagged joints", f"{alerts} / {len(ROBOTS) * len(JOINTS)}",
-                         help="Joints whose cumulative vibration anomaly score is above the alert threshold.")
+                         help="Joints with an open alert, raised by the vibration model or the fault classifier.")
 
     chosen = selected("f_robot", "ROBOT-03")
+    orders = dict(zip(open_orders.robot_id, open_orders.n)) if not open_orders.empty else {}
     with st.container(key="panel_fleet"):
         st.markdown('<p class="rt-panel-title">Fleet status</p>'
                     '<p class="rt-sub">Select a robot to see it in detail</p>', unsafe_allow_html=True)
@@ -440,7 +491,7 @@ def overview():
                 pill = '<span class="rt-pill idle"><i></i>Stale</span>'
             elif flags.empty or len(flags) < len(JOINTS) or flags.model_count.min() <= WARMUP:
                 pill = '<span class="rt-pill warn"><i></i>Calibrating</span>'
-            elif flags.anomaly.any():
+            elif flags.alert_active.any():
                 pill = '<span class="rt-pill bad"><i></i>Anomaly</span>'
             else:
                 pill = '<span class="rt-pill good"><i></i>Normal</span>'
@@ -453,7 +504,7 @@ def overview():
   <div class="rt-robot-task">{escape(task)}</div>
   <div class="rt-row"><span>Max motor temp</span><b>{max_temp}</b></div>
   <div class="rt-row"><span>Power</span><b>{power}</b></div>
-  <div class="rt-row"><span>Joints reporting</span><b>{len(current)} / {len(JOINTS)}</b></div>
+  <div class="rt-row"><span>Open work orders</span><b>{orders.get(rid, 0)}</b></div>
   <div class="rt-robot-go">{'Showing below' if rid == chosen else 'View details →'}</div>
 </div>""", unsafe_allow_html=True)
                 if st.button(f"Show {rid} in robot detail", key=f"pick_{rid}") and rid != chosen:
@@ -473,13 +524,15 @@ def visuals(robot, joint, minutes):
             """, (robot, minutes))
             derived = frame(db, """
                 SELECT timestamp, rolling_temperature_c, rolling_torque_nm, rolling_vibration_rms,
-                       vibration_mm_s, expected_vibration, anomaly_score, anomaly, simulated_fault, model_count
+                       vibration_mm_s, expected_vibration, anomaly_score, anomaly, simulated_fault, model_count,
+                       ml_label, ml_confidence, ml_fault_probability, ml_smoothed, alert_active
                 FROM robot_analytics
                 WHERE robot_id = %s AND joint_id = %s AND timestamp >= now() - (%s * interval '1 minute')
                 ORDER BY timestamp DESC LIMIT 1000
             """, (robot, joint, minutes))
             joint_states = frame(db, """
-                SELECT DISTINCT ON (joint_id) joint_id, anomaly, anomaly_score, model_count
+                SELECT DISTINCT ON (joint_id) joint_id, anomaly, anomaly_score, model_count, alert_active,
+                       ml_label, ml_confidence, ml_smoothed
                 FROM robot_analytics
                 WHERE robot_id = %s AND timestamp >= now() - interval '30 seconds'
                 ORDER BY joint_id, timestamp DESC
@@ -514,8 +567,14 @@ def visuals(robot, joint, minutes):
                 "temp": round(float(row.motor_temperature_c), 2) if fresh else None,
                 "vibration": round(float(row.vibration_mm_s), 3) if fresh else None,
                 "score": None if state is None else round(float(state.anomaly_score), 2),
-                "anomaly": bool(state is not None and state.anomaly),
+                "anomaly": bool(state is not None and state.alert_active),
                 "calibrating": state is None or int(state.model_count) <= WARMUP,
+                "elevated": bool(state is not None and (state.anomaly_score >= ALARM_THRESHOLD / 2 or
+                                                        (state.ml_smoothed or 0) >= ALERT_ML_PROBABILITY / 2)),
+                "cause": None if state is None or pd.isna(state.ml_label) or state.ml_label == "none"
+                         else cause_label(state.ml_label),
+                "confidence": None if state is None or pd.isna(state.ml_confidence) else round(float(state.ml_confidence), 3),
+                "mlReady": bool(state is not None and int(state.model_count) > ML_WARMUP),
             })
         with st.container(key="card_robotview"):
             clicked = robot_view(robot, ROBOTS[robot], joints, joint, ALARM_THRESHOLD, key="robot_view")
@@ -570,11 +629,12 @@ def visuals(robot, joint, minutes):
             fig.update_layout(bargap=0.35)
             chart(style(fig, "mm/s"), "vibration")
 
-    st.markdown('<p class="rt-section" style="margin-top:14px">Sequential anomaly detection</p>',
+    st.markdown('<p class="rt-section" style="margin-top:14px">Anomaly detection and diagnosis</p>',
                 unsafe_allow_html=True)
-    st.markdown('<p class="rt-sub">Causal load-adjusted EWMA forecast with a one-sided cumulative residual '
-                'score. The simulated fault label is used only for evaluation, never by the model.</p>',
-                unsafe_allow_html=True)
+    st.markdown('<p class="rt-sub">Two detectors run on every reading: a load-adjusted vibration forecast with a '
+                'cumulative residual score, and a gradient-boosted classifier that recognises four fault patterns '
+                'across vibration, torque and temperature. Either one opens an alert. The simulator\'s fault labels '
+                'are used only to train and evaluate, never as model input.</p>', unsafe_allow_html=True)
     if d.empty:
         st.markdown('<div class="rt-banner idle">Waiting for analytics consumer results.</div>',
                     unsafe_allow_html=True)
@@ -583,13 +643,16 @@ def visuals(robot, joint, minutes):
     if latest.model_count <= WARMUP:
         st.markdown(f'<div class="rt-banner idle">Model warming up: {latest.model_count}/{WARMUP} '
                     'observations.</div>', unsafe_allow_html=True)
-    elif latest.anomaly:
-        st.markdown(f'<div class="rt-banner bad">● Persistent vibration deviation detected on {robot} '
-                    f'{joint}</div>', unsafe_allow_html=True)
+    elif latest.alert_active:
+        found = (f" · likely {cause_label(latest.ml_label).lower()} ({latest.ml_confidence:.0%})"
+                 if isinstance(latest.ml_label, str) and latest.ml_label != "none" else "")
+        by = "vibration model" if latest.anomaly else "fault classifier"
+        st.markdown(f'<div class="rt-banner bad">● Alert open on {robot} {joint}, raised by the {by}{found}. '
+                    'A work order is open in Maintenance.</div>', unsafe_allow_html=True)
     else:
         st.markdown(f'<div class="rt-banner good">● No current anomaly on {robot} {joint}</div>',
                     unsafe_allow_html=True)
-    left, right = st.columns(2)
+    left, middle, right = st.columns(3)
     with left:
         with card("forecast", "One-step vibration forecast", "mm/s"):
             fig = go.Figure()
@@ -601,7 +664,7 @@ def visuals(robot, joint, minutes):
             fig.add_scatter(x=flagged.timestamp, y=flagged.vibration_mm_s, name="Flagged", mode="markers",
                             marker=dict(color=BAD, size=7, line=dict(color=BG, width=1)))
             chart(style(fig, "mm/s"), "forecast")
-    with right:
+    with middle:
         with card("score", "Cumulative anomaly score", f"alert at {ALARM_THRESHOLD:g}"):
             fig = go.Figure()
             fig.add_hrect(y0=0, y1=ALARM_THRESHOLD, fillcolor="rgba(91,214,125,0.06)", line_width=0)
@@ -614,33 +677,166 @@ def visuals(robot, joint, minutes):
             fig.update_layout(showlegend=False)
             fig.update_yaxes(range=[0, 15.8])
             chart(style(fig, "Score"), "score")
+    with right:
+        with card("classifier", "Fault classifier", f"alert at {ALERT_ML_PROBABILITY:.0%}"):
+            m = d[d.ml_fault_probability.notna()]
+            fig = go.Figure()
+            if m.empty:
+                fig.add_annotation(text="Classifier warming up", showarrow=False, font=dict(color=MUTED))
+            else:
+                names = m.ml_label.map(lambda c: cause_label(c) if c != "none" else "Normal")
+                fig.add_scatter(x=m.timestamp, y=m.ml_fault_probability, name="Fault probability", mode="markers",
+                                marker=dict(color="rgba(255,255,255,0.35)", size=4), customdata=names,
+                                hovertemplate="%{y:.0%} · %{customdata}<extra></extra>")
+                fig.add_scatter(x=m.timestamp, y=m.ml_smoothed, name="Smoothed", mode="lines",
+                                line=dict(color=ACCENT, width=2.4), fill="tozeroy", fillgradient=gradient(0.32))
+            fig.add_hline(y=ALERT_ML_PROBABILITY, line_dash="dash", line_color="rgba(255,255,255,0.45)")
+            fig.update_layout(showlegend=False)
+            fig.update_yaxes(range=[0, 1.04], tickformat=".0%")
+            chart(style(fig, "Fault probability"), "classifier")
 
     with st.expander("Data tables: latest derived results and raw readings"):
         st.markdown("**Latest derived results** (`robot_analytics`)")
         st.dataframe(d.sort_values("timestamp", ascending=False).head(15)[[
             "timestamp", "rolling_temperature_c", "rolling_torque_nm", "rolling_vibration_rms",
-            "expected_vibration", "anomaly_score", "anomaly", "simulated_fault"
+            "expected_vibration", "anomaly_score", "anomaly", "ml_label", "ml_confidence", "alert_active",
+            "simulated_fault"
         ]], hide_index=True, use_container_width=True)
         st.markdown("**Latest raw readings** (`robot_telemetry`)")
         st.dataframe(selection.sort_values("timestamp", ascending=False).head(15), hide_index=True,
                      use_container_width=True)
 
 
+def ago(ts, now):
+    seconds = max(0, (now - ts).total_seconds())
+    if seconds < 90:
+        return f"{seconds:.0f} s ago"
+    if seconds < 5400:
+        return f"{seconds / 60:.0f} min ago"
+    return f"{seconds / 3600:.0f} h ago" if seconds < 129600 else ts.strftime("%b %d, %H:%M")
+
+
+def span(seconds):
+    return f"{seconds:.0f} s" if seconds < 90 else f"{seconds // 60:.0f} min {seconds % 60:02.0f} s"
+
+
+@st.fragment(run_every=5)
+def maintenance():
+    """Work orders opened by the maintenance consumer from the robot-alerts topic."""
+    try:
+        with connect_db() as db:
+            orders = frame(db, """
+                SELECT number, robot_id, joint_id, opened_at, closed_at, last_update_at, status, cause, confidence,
+                       severity, recommended_action, simulated_fault, by_vibration_model, by_classifier
+                FROM work_orders ORDER BY opened_at DESC LIMIT 10
+            """)
+            stats = db.execute("""
+                SELECT count(*) FILTER (WHERE status = 'open') AS open,
+                       count(*) FILTER (WHERE opened_at > now() - interval '24 hours') AS day,
+                       count(*) FILTER (WHERE status <> 'open' AND simulated_fault <> 'none') AS judged,
+                       count(*) FILTER (WHERE status <> 'open' AND simulated_fault <> 'none'
+                                        AND cause = simulated_fault) AS correct,
+                       percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM closed_at - opened_at))
+                           FILTER (WHERE status = 'resolved') AS median_open
+                FROM work_orders WHERE opened_at > now() - interval '7 days'
+            """).fetchone()
+            causes = frame(db, """
+                SELECT coalesce(cause, 'unknown') AS cause, count(*) AS n FROM work_orders
+                WHERE opened_at > now() - interval '7 days' GROUP BY 1 ORDER BY 2
+            """)
+    except Exception:
+        st.info("Maintenance records will appear once the maintenance consumer is running.")
+        return
+
+    a, b, c, d = st.columns(4)
+    a.metric(":material/build: Open work orders", stats["open"],
+             help="Alerts still active. A work order resolves itself once the joint reads normal for 40 seconds.")
+    b.metric(":material/assignment: Opened, last 24 h", stats["day"])
+    c.metric(":material/neurology: Diagnosis accuracy, 7 days",
+             f"{stats['correct'] / stats['judged']:.0%}" if stats["judged"] else "–",
+             help="Closed work orders whose predicted cause matches the fault the simulator injected. "
+                  "The simulator's label is only used for this check, never as model input.")
+    d.metric(":material/timer: Median time open", span(stats["median_open"]) if stats["median_open"] else "–",
+             help="From the first alert to the joint reading normal again (last 7 days).")
+
+    now = pd.Timestamp.now(tz="UTC")
+    robot, joint = selected("f_robot", "ROBOT-03"), selected("f_joint", "J2")
+    left, right = st.columns([7, 3], gap="medium")
+    with left:
+        st.markdown('<p class="rt-section">Latest work orders</p>', unsafe_allow_html=True)
+        if orders.empty:
+            st.markdown('<div class="rt-empty">No work orders yet. The fleet is running normally; the first one '
+                        'opens when a joint shows a fault pattern.</div>', unsafe_allow_html=True)
+        with st.container(key="wo_list"):
+            for o in orders.itertuples():
+                if o.status == "open":
+                    status = '<span class="rt-pill bad"><i></i>Open</span>'
+                    when, lasted = ago(o.opened_at, now), f"open {span((now - o.opened_at).total_seconds())}"
+                else:
+                    status = ('<span class="rt-pill good"><i></i>Resolved</span>' if o.status == "resolved" else
+                              '<span class="rt-pill idle"><i></i>Closed</span>')
+                    when, lasted = ago(o.opened_at, now), f"lasted {span((o.closed_at - o.opened_at).total_seconds())}"
+                if isinstance(o.cause, str):
+                    diagnosis, certainty = cause_label(o.cause), f"{o.confidence:.0%} confidence"
+                else:
+                    diagnosis, certainty = "Assessing…", "classifier warming up"
+                if o.simulated_fault in (None, "none"):
+                    actual = '<b class="miss">No fault</b><span>false alarm</span>'
+                elif o.simulated_fault == o.cause:
+                    actual = f'<b class="ok">✓ {cause_label(o.simulated_fault)}</b><span>diagnosis correct</span>'
+                else:
+                    actual = f'<b class="miss">✗ {cause_label(o.simulated_fault)}</b><span>diagnosis differs</span>'
+                found = " and ".join(n for n, f in (("vibration model", o.by_vibration_model),
+                                                    ("fault classifier", o.by_classifier)) if f) or "monitoring"
+                sel = " sel" if (o.robot_id, o.joint_id) == (robot, joint) else ""
+                with st.container(key=f"wo_{o.number}"):
+                    st.markdown(f"""<div class="rt-wo{sel}">
+  <div><b class="num">WO-{o.number}</b><span>{status}</span></div>
+  <div><b>{o.robot_id} · {o.joint_id}</b><span>{JOINT_NAMES[o.joint_id]}</span></div>
+  <div><b>{diagnosis}</b><span>likely cause · {certainty}</span></div>
+  <div><span class="rt-sev {o.severity}">{o.severity}</span></div>
+  <div><b>{when}</b><span>{lasted}</span></div>
+  <div>{actual}</div>
+  <div class="act">Found by the {found}. {escape(o.recommended_action)}</div>
+</div>""", unsafe_allow_html=True)
+                    if st.button(f"Show {o.robot_id} {o.joint_id} for WO-{o.number}", key=f"wob_{o.number}"):
+                        st.session_state["pending_robot"] = o.robot_id
+                        pick("joint", o.joint_id)
+    with right:
+        with card("causes", "Causes, last 7 days", "work orders"):
+            if causes.empty:
+                fig = go.Figure()
+                fig.add_annotation(text="No work orders yet", showarrow=False, font=dict(color=MUTED))
+            else:
+                names = causes.cause.map(cause_label)
+                fig = go.Figure(go.Bar(x=causes.n, y=names, orientation="h", marker=dict(color=ACCENT, cornerradius=5),
+                                       texttemplate="%{x}", textposition="outside", textfont=dict(color=MUTED),
+                                       hovertemplate="%{y}: %{x}<extra></extra>", width=0.55))
+                fig.update_xaxes(range=[0, causes.n.max() * 1.25])
+                fig.update_yaxes(automargin=True, ticksuffix="  ")
+            fig.update_layout(showlegend=False, hovermode="closest", margin=dict(l=8))
+            chart(style(fig, height=300), "causes")
+
+
 def flow_diagram():
     """Kafka pipeline as an SVG with readings flowing along each connection (SMIL animation, no JavaScript)."""
     nodes = [  # x, y, w, h, title, subtitle, highlighted
-        (8, 70, 150, 64, "4 robots", "24 joints · every 2 s", False),
-        (204, 70, 150, 64, "Producer", "keyed by robot_id", False),
-        (400, 62, 196, 80, "Kafka", "robot-telemetry · 4 partitions", True),
-        (642, 8, 178, 64, "Storage consumer", "raw readings", False),
-        (642, 132, 178, 64, "Analytics consumer", "EWMA forecast + CUSUM", False),
-        (866, 70, 150, 64, "PostgreSQL", "raw + derived tables", False),
-        (1062, 70, 130, 64, "Dashboard", "refreshes every 2 s", False),
+        (8, 118, 140, 64, "4 robots", "24 joints · every 2 s", False),
+        (180, 118, 140, 64, "Producer", "keyed by robot_id", False),
+        (352, 110, 196, 80, "Kafka", "robot-telemetry · 4 partitions", True),
+        (582, 20, 176, 64, "Storage consumer", "raw readings", False),
+        (582, 118, 176, 64, "Analytics consumer", "CUSUM + ML classifier", False),
+        (582, 216, 176, 64, "Kafka", "robot-alerts topic", True),
+        (792, 216, 176, 64, "Maintenance", "consumer · work orders", False),
+        (1004, 118, 160, 64, "PostgreSQL", "raw · derived · orders", False),
+        (1004, 216, 160, 64, "Dashboard", "refreshes every 2 s", False),
     ]
-    wires = ["M158 102 H204", "M354 102 H400", "M596 92 C618 92 618 40 642 40", "M596 112 C618 112 618 164 642 164",
-             "M820 40 C843 40 843 96 866 96", "M820 164 C843 164 843 108 866 108", "M1016 102 H1062"]
-    parts = ['<svg viewBox="0 0 1200 204" role="img" aria-label="Pipeline: robots to producer to Kafka to two '
-             'consumers to PostgreSQL to dashboard">']
+    wires = ["M148 150 H180", "M320 150 H352", "M548 140 C565 140 565 52 582 52", "M548 150 H582",
+             "M670 182 V216", "M758 248 H792", "M758 52 C880 52 880 140 1004 140", "M758 150 H1004",
+             "M968 248 C988 248 988 166 1004 166", "M1084 182 V216"]
+    parts = ['<svg viewBox="0 0 1172 290" role="img" aria-label="Pipeline: robots to producer to Kafka; storage '
+             'and analytics consumers write to PostgreSQL; analytics publishes alerts to a second Kafka topic that a '
+             'maintenance consumer turns into work orders">']
     for x, y, w, h, t, sub, hot in nodes:
         parts.append(f'<rect class="node{" hot" if hot else ""}" x="{x}" y="{y}" width="{w}" height="{h}" rx="14"/>'
                      f'<text class="t" x="{x + 16}" y="{y + h / 2 - 3}">{t}</text>'
@@ -696,6 +892,12 @@ for key, default in (("f_robot", "ROBOT-03"), ("f_joint", "J2"), ("f_minutes", 5
 
 overview()
 
+with st.container(key="panel_maint"):
+    st.markdown('<p class="rt-panel-title">Maintenance</p>'
+                '<p class="rt-sub">Work orders open automatically when a joint\'s condition changes. The likely '
+                'cause comes from the fault classifier. Select one to inspect the joint.</p>', unsafe_allow_html=True)
+    maintenance()
+
 with st.container(key="panel_viz"):
     title, filters = st.columns([1.5, 6], vertical_alignment="bottom")
     title.markdown('<p class="rt-panel-title">Robot detail</p>'
@@ -710,8 +912,9 @@ with st.container(key="panel_viz"):
 
 with st.container(key="panel_pipe"):
     st.markdown('<p class="rt-panel-title">How the data moves</p>'
-                '<p class="rt-sub">Every reading travels this path. Two consumer groups read the same Kafka '
-                'topic independently, so storage and analytics never slow each other down.</p>',
+                '<p class="rt-sub">Every reading travels this path. Storage and analytics read the same Kafka '
+                'topic as separate consumer groups, so neither slows the other down. Alerts go out on a second topic '
+                'to the maintenance consumer, which keeps the work orders.</p>',
                 unsafe_allow_html=True)
     pipeline_stats()
 

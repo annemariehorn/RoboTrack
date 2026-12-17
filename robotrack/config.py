@@ -2,9 +2,11 @@
 import os
 
 TOPIC = "robot-telemetry"
+ALERTS_TOPIC = "robot-alerts"
 BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
 STORAGE_GROUP = "robotrack-storage-v1"
 ANALYTICS_GROUP = "robotrack-analytics-v1"
+MAINTENANCE_GROUP = "robotrack-maintenance-v1"
 
 
 def connect_db():

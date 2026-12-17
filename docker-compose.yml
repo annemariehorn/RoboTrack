@@ -58,8 +58,13 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
-    entrypoint: ["/opt/kafka/bin/kafka-topics.sh"]
-    command: ["--bootstrap-server", "kafka:9092", "--create", "--if-not-exists", "--topic", "robot-telemetry", "--partitions", "4", "--replication-factor", "1"]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists
+        --topic robot-telemetry --partitions 4 --replication-factor 1 &&
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists
+        --topic robot-alerts --partitions 4 --replication-factor 1
   postgres:
     image: postgres:16
     restart: unless-stopped
@@ -85,6 +90,9 @@ services:
   analytics:
     <<: *app
     command: ["python", "-m", "robotrack.analytics_consumer"]
+  maintenance:
+    <<: *app
+    command: ["python", "-m", "robotrack.maintenance_consumer"]
   retention:
     <<: *app
     command: ["python", "-m", "robotrack.retention"]

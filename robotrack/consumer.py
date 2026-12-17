@@ -6,7 +6,7 @@ from confluent_kafka import Consumer, KafkaException
 from robotrack.config import BOOTSTRAP, TOPIC, connect_db
 
 
-def consume(group_id, handler):
+def consume(group_id, handler, topic=TOPIC):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     logger = logging.getLogger(group_id)
     running = True
@@ -22,7 +22,7 @@ def consume(group_id, handler):
         "auto.offset.reset": "earliest", "enable.auto.commit": False,
         "enable.auto.offset.store": False,
     })
-    consumer.subscribe([TOPIC])
+    consumer.subscribe([topic])
     count = 0
     try:
         with connect_db() as db:

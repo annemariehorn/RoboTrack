@@ -42,6 +42,18 @@ CREATE TABLE IF NOT EXISTS robot_analytics (
     simulated_fault TEXT NOT NULL,
     processed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
+-- Columns added with the fault classifier (robotrack/schema.py adds them to older databases too).
+ALTER TABLE robot_analytics
+    ADD COLUMN IF NOT EXISTS velocity_deg_s DOUBLE PRECISION,
+    ADD COLUMN IF NOT EXISTS torque_baseline DOUBLE PRECISION,
+    ADD COLUMN IF NOT EXISTS temperature_baseline DOUBLE PRECISION,
+    ADD COLUMN IF NOT EXISTS ml_label TEXT,
+    ADD COLUMN IF NOT EXISTS ml_confidence DOUBLE PRECISION,
+    ADD COLUMN IF NOT EXISTS ml_fault_probability DOUBLE PRECISION,
+    ADD COLUMN IF NOT EXISTS ml_smoothed DOUBLE PRECISION,
+    ADD COLUMN IF NOT EXISTS alert_active BOOLEAN NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS normal_streak INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS alert_opened_sample BIGINT;
 CREATE INDEX IF NOT EXISTS analytics_joint_sequence ON robot_analytics (run_id, robot_id, joint_id, sample_index DESC);
 CREATE INDEX IF NOT EXISTS analytics_recent ON robot_analytics (timestamp DESC);
 CREATE INDEX IF NOT EXISTS analytics_joint_recent ON robot_analytics (robot_id, joint_id, timestamp DESC);
@@ -58,3 +70,31 @@ CREATE TABLE IF NOT EXISTS pipeline_totals (
     stored_telemetry BIGINT
 );
 INSERT INTO pipeline_totals (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+-- Maintenance work orders, written by the maintenance consumer from the robot-alerts topic.
+CREATE TABLE IF NOT EXISTS work_orders (
+    id UUID PRIMARY KEY,
+    number BIGINT GENERATED ALWAYS AS IDENTITY (START WITH 1001) UNIQUE,
+    robot_id TEXT NOT NULL,
+    joint_id TEXT NOT NULL,
+    run_id UUID NOT NULL,
+    opened_at TIMESTAMPTZ NOT NULL,
+    closed_at TIMESTAMPTZ,
+    status TEXT NOT NULL CHECK (status IN ('open', 'resolved', 'closed')),
+    cause TEXT,
+    confidence DOUBLE PRECISION,
+    votes JSONB NOT NULL DEFAULT '{}',
+    by_vibration_model BOOLEAN NOT NULL DEFAULT false,
+    by_classifier BOOLEAN NOT NULL DEFAULT false,
+    peak_score DOUBLE PRECISION NOT NULL DEFAULT 0,
+    peak_temperature_excess DOUBLE PRECISION NOT NULL DEFAULT 0,
+    severity TEXT NOT NULL,
+    recommended_action TEXT NOT NULL,
+    simulated_fault TEXT,
+    truth_votes JSONB NOT NULL DEFAULT '{}',
+    updates INTEGER NOT NULL DEFAULT 0,
+    last_sample_index BIGINT NOT NULL,
+    last_update_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS work_orders_recent ON work_orders (opened_at DESC);
+CREATE INDEX IF NOT EXISTS work_orders_open ON work_orders (status) WHERE status = 'open';
