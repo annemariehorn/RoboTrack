@@ -16,6 +16,8 @@ deploy_scope() {
     [ -z "$path" ] && continue
     case "$path" in
       *.md|docs/*|tests/*|.github/*|deploy/vps/update.sh|deploy/vps/setup.sh|.env.example|requirements-dev.txt) ;;
+      # Offline tools, run by hand; the running services never import them.
+      scripts/train_classifier.py|scripts/evaluate.py|scripts/fault_signatures.py) ;;
       dashboard/*|.streamlit/*|scripts/brand_streamlit.py|scripts/check_dashboard.py) [ "$scope" = none ] && scope=dashboard ;;
       *) echo all; return ;;
     esac

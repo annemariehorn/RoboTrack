@@ -18,6 +18,8 @@ def scope(*paths):
 @pytest.mark.parametrize("paths, expected", [
     (["README.md", "docs/deployment.md", "tests/test_analytics.py"], "none"),
     ([], "none"),
+    (["scripts/fault_signatures.py", "docs/fault-signatures.json"], "none"),
+    (["scripts/evaluate.py", "robotrack/models/fault_classifier.joblib"], "all"),
     (["dashboard/app.py", "README.md"], "dashboard"),
     (["dashboard/robot_view/frontend/dist/index.html", ".streamlit/config.toml"], "dashboard"),
     (["dashboard/app.py", "robotrack/retention.py"], "all"),
