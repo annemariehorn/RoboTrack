@@ -644,11 +644,17 @@ def visuals(robot, joint, minutes):
         st.markdown(f'<div class="rt-banner idle">Model warming up: {latest.model_count}/{WARMUP} '
                     'observations.</div>', unsafe_allow_html=True)
     elif latest.alert_active:
-        found = (f" · likely {cause_label(latest.ml_label).lower()} ({latest.ml_confidence:.0%})"
-                 if isinstance(latest.ml_label, str) and latest.ml_label != "none" else "")
-        by = "vibration model" if latest.anomaly else "fault classifier"
-        st.markdown(f'<div class="rt-banner bad">● Alert open on {robot} {joint}, raised by the {by}{found}. '
-                    'A work order is open in Maintenance.</div>', unsafe_allow_html=True)
+        firing = [name for name, on in (("vibration model", bool(latest.anomaly)),
+                                        ("fault classifier", (latest.ml_smoothed or 0) >= ALERT_ML_PROBABILITY)) if on]
+        if firing:
+            found = (f" · likely {cause_label(latest.ml_label).lower()} ({latest.ml_confidence:.0%})"
+                     if isinstance(latest.ml_label, str) and latest.ml_label != "none" else "")
+            st.markdown(f'<div class="rt-banner bad">● Alert open on {robot} {joint}: the {" and ".join(firing)} '
+                        f'{"see" if len(firing) > 1 else "sees"} a fault{found}. A work order is open in '
+                        'Maintenance.</div>', unsafe_allow_html=True)
+        else:
+            st.markdown(f'<div class="rt-banner idle">● {robot} {joint} is reading normally again. Its alert '
+                        'closes after 40 seconds of normal readings.</div>', unsafe_allow_html=True)
     else:
         st.markdown(f'<div class="rt-banner good">● No current anomaly on {robot} {joint}</div>',
                     unsafe_allow_html=True)
@@ -708,16 +714,21 @@ def visuals(robot, joint, minutes):
 
 
 def ago(ts, now):
-    seconds = max(0, (now - ts).total_seconds())
+    seconds = int(max(0, (now - ts).total_seconds()))   # whole units, rounded down, so it agrees with span()
     if seconds < 90:
-        return f"{seconds:.0f} s ago"
+        return f"{seconds} s ago"
     if seconds < 5400:
-        return f"{seconds / 60:.0f} min ago"
-    return f"{seconds / 3600:.0f} h ago" if seconds < 129600 else ts.strftime("%b %d, %H:%M")
+        return f"{seconds // 60} min ago"
+    return f"{seconds // 3600} h ago" if seconds < 129600 else ts.strftime("%b %d, %H:%M")
 
 
 def span(seconds):
-    return f"{seconds:.0f} s" if seconds < 90 else f"{seconds // 60:.0f} min {seconds % 60:02.0f} s"
+    seconds = int(seconds)
+    if seconds < 90:
+        return f"{seconds} s"
+    if seconds < 3600:
+        return f"{seconds // 60} min {seconds % 60:02d} s"
+    return f"{seconds // 3600} h {seconds % 3600 // 60:02d} min"
 
 
 @st.fragment(run_every=5)
@@ -918,6 +929,6 @@ with st.container(key="panel_pipe"):
                 unsafe_allow_html=True)
     pipeline_stats()
 
-st.markdown(f"""<div class="rt-footer">24 joint readings every 2 seconds · separate Kafka consumer groups persist
-raw telemetry and derived metrics · educational simulation, not a validated safety or maintenance system ·
+st.markdown(f"""<div class="rt-footer">24 joint readings every 2 seconds · three Kafka consumer groups keep
+raw telemetry, derived metrics and work orders · educational simulation, not a validated safety or maintenance system ·
 <a href="{REPO_URL}" target="_blank" rel="noopener">GitHub</a></div>""", unsafe_allow_html=True)

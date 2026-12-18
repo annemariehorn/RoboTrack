@@ -258,6 +258,7 @@ function paintStatus() {
   const cause = document.getElementById("cause")!;
   if (!j?.mlReady) cause.innerHTML = "Fault classifier warming up";
   else if (j.cause) cause.innerHTML = `Likely cause: <b>${j.cause}</b> · ${Math.round((j.confidence ?? 0) * 100)}%`;
+  else if (s === "anomaly") cause.innerHTML = "Readings back to normal · alert closing";
   else cause.innerHTML = "No fault pattern recognised";
   cause.className = `cause${j?.cause ? " found" : ""}`;
   document.getElementById("vpos")!.textContent = fmt(j?.position ?? null, 1, "°");
