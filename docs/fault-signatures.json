@@ -1,0 +1,129 @@
+{
+  "seeds": [
+    911,
+    912,
+    913
+  ],
+  "hours_per_seed": 2.0,
+  "readings": {
+    "bearing_wear": 1170,
+    "gear_backlash": 1236,
+    "lubrication_loss": 1932,
+    "none": 49982,
+    "overload": 615
+  },
+  "feature_medians": {
+    "bearing_wear": {
+      "residual_mean": 0.434,
+      "residual_recent": 0.618,
+      "residual_slope": 0.019,
+      "vibration_cv": 0.079,
+      "reversal_excess": -0.018,
+      "torque_ratio": -0.001,
+      "temperature_excess": 0.935,
+      "temperature_slope": 0.031,
+      "cusum_score": 15.0,
+      "joint_number": 4.0
+    },
+    "gear_backlash": {
+      "residual_mean": 0.265,
+      "residual_recent": 0.294,
+      "residual_slope": 0.003,
+      "vibration_cv": 0.315,
+      "reversal_excess": 0.984,
+      "torque_ratio": 0.0,
+      "temperature_excess": 1.366,
+      "temperature_slope": 0.022,
+      "cusum_score": 14.323,
+      "joint_number": 3.0
+    },
+    "lubrication_loss": {
+      "residual_mean": 0.016,
+      "residual_recent": 0.017,
+      "residual_slope": 0.0,
+      "vibration_cv": 0.066,
+      "reversal_excess": -0.024,
+      "torque_ratio": 0.02,
+      "temperature_excess": 4.201,
+      "temperature_slope": 0.123,
+      "cusum_score": 0.0,
+      "joint_number": 3.0
+    },
+    "none": {
+      "residual_mean": -0.0,
+      "residual_recent": -0.001,
+      "residual_slope": -0.0,
+      "vibration_cv": 0.073,
+      "reversal_excess": -0.021,
+      "torque_ratio": 0.0,
+      "temperature_excess": 0.001,
+      "temperature_slope": -0.0,
+      "cusum_score": 0.0,
+      "joint_number": 4.0
+    },
+    "overload": {
+      "residual_mean": 0.344,
+      "residual_recent": 0.492,
+      "residual_slope": 0.018,
+      "vibration_cv": 0.156,
+      "reversal_excess": -0.027,
+      "torque_ratio": 0.326,
+      "temperature_excess": 4.268,
+      "temperature_slope": 0.214,
+      "cusum_score": 15.0,
+      "joint_number": 4.0
+    }
+  },
+  "permutation_importance_f1_macro": [
+    {
+      "feature": "cusum_score",
+      "drop": 0.2224,
+      "std": 0.0019
+    },
+    {
+      "feature": "torque_ratio",
+      "drop": 0.222,
+      "std": 0.0023
+    },
+    {
+      "feature": "reversal_excess",
+      "drop": 0.2204,
+      "std": 0.0029
+    },
+    {
+      "feature": "temperature_slope",
+      "drop": 0.2124,
+      "std": 0.0007
+    },
+    {
+      "feature": "residual_mean",
+      "drop": 0.0898,
+      "std": 0.0007
+    },
+    {
+      "feature": "joint_number",
+      "drop": 0.0492,
+      "std": 0.001
+    },
+    {
+      "feature": "temperature_excess",
+      "drop": 0.0268,
+      "std": 0.0007
+    },
+    {
+      "feature": "residual_recent",
+      "drop": 0.0128,
+      "std": 0.0007
+    },
+    {
+      "feature": "vibration_cv",
+      "drop": 0.0119,
+      "std": 0.0007
+    },
+    {
+      "feature": "residual_slope",
+      "drop": 0.0018,
+      "std": 0.0003
+    }
+  ]
+}

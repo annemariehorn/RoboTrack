@@ -3,6 +3,10 @@
 
 **Live dashboard:** https://robotrack.annemariehorn.com
 
+![A lubrication-loss work order opens on ROBOT-04's elbow; clicking it shows the joint, where the vibration model's score stays flat while the fault classifier crosses its alert threshold](docs/demo.gif)
+
+*Lubrication loss on ROBOT-04's elbow: the vibration model's score stays flat, the classifier catches it, and a work order names the cause.*
+
 RoboTrack is an end-to-end data engineering project, first built for IDS 706 at Duke University. It models joint-level telemetry from four industrial robotic arms, streams each measurement through Apache Kafka, stores raw and derived measurements in PostgreSQL, detects and diagnoses faults with a statistical model and a machine-learning classifier, opens maintenance work orders, and presents it all live through Streamlit.
 
 The engineering use case is condition monitoring: an engineer can see how joint motion, mechanical load, temperature and vibration evolve and identify sustained abnormal vibration. All readings are synthetic; this is a demonstration, not a certified safety or maintenance system.
@@ -105,7 +109,7 @@ The simulation is physics-inspired rather than uniform random sampling:
   | Gear backlash | 80–180 s | vibration impacts whenever the joint reverses direction |
   | Overload | 30–80 s | torque and power jump, heat follows |
 
-Model coefficients are illustrative assumptions, not manufacturer measurements. `simulated_fault` is ground truth: it is the training label for the classifier and is used to score work orders, but no model ever receives it as input.
+[docs/engineering-notes.md](docs/engineering-notes.md) explains the physics behind each fault, measures how each one shifts the classifier's features, and shows which features the classifier relies on. Model coefficients are illustrative assumptions, not manufacturer measurements. `simulated_fault` is ground truth: it is the training label for the classifier and is used to score work orders, but no model ever receives it as input.
 
 ### Event schema
 
@@ -128,6 +132,66 @@ Each event is stored in its own typed column in `robot_telemetry`. The database 
 | power_w | DOUBLE PRECISION | Estimated power draw, W |
 | operating_status | TEXT | Active operating state |
 | simulated_fault | TEXT | Injected scenario label |
+
+### Database schema
+
+Key columns of the four tables (the full definitions, constraints and indexes are in [database/init.sql](database/init.sql)):
+
+```mermaid
+erDiagram
+    robot_telemetry ||--o| robot_analytics : "event_id: one derived row per reading"
+    robot_analytics }o--o| work_orders : "readings of one alert"
+    robot_telemetry {
+        uuid event_id PK
+        timestamptz timestamp
+        text robot_id
+        text joint_id
+        uuid run_id
+        bigint sample_index
+        double torque_nm
+        double motor_temperature_c
+        double vibration_mm_s
+        double power_w
+        text simulated_fault "ground truth, never a model input"
+        timestamptz ingested_at
+    }
+    robot_analytics {
+        uuid event_id PK "same id as the raw reading"
+        uuid run_id
+        text robot_id
+        text joint_id
+        bigint sample_index
+        double rolling_vibration_rms
+        double anomaly_score
+        boolean anomaly
+        text ml_label
+        double ml_smoothed
+        boolean alert_active
+        bigint alert_opened_sample
+        timestamptz processed_at
+    }
+    work_orders {
+        uuid id PK "from run, robot, joint, alert_opened_sample"
+        bigint number UK "shown as WO-1001, WO-1002, ..."
+        text robot_id
+        text joint_id
+        text status "open, resolved or closed"
+        text cause
+        double confidence
+        text severity
+        text recommended_action
+        text simulated_fault
+        bigint last_sample_index
+    }
+    pipeline_totals {
+        smallint id PK "single row"
+        bigint stored_telemetry
+        bigint pruned_telemetry
+        bigint pruned_analytics
+    }
+```
+
+The relationships are logical rather than enforced with foreign keys. Each consumer writes its own table at its own pace, so a derived row can arrive before its raw reading, and the retention service prunes each table separately. A work order's ID is derived from the run, robot, joint and the sample where its alert opened, so it can always be traced back to the analytics rows that produced it.
 
 ## Reliability and stream processing
 
@@ -221,6 +285,19 @@ The vibration model's reading-level recall is low by design now: it never fires 
 
 **Limitations:** these numbers come from the same simulator family the model was trained on, with four fault types whose signatures were designed to be distinguishable, so they say the pipeline works end to end, not how it would perform on a real robot. Real equipment would need labelled maintenance history, calibration per robot and evaluation on fault types the model has never seen.
 
+## Design principles
+
+How the project handles the concerns behind most data engineering decisions, with where each one shows up in the code.
+
+- **Modularity.** Every service does one job: produce, store, analyse, raise work orders, prune or display. All three consumers share one consume loop ([robotrack/consumer.py](robotrack/consumer.py)) and differ only in the handler they pass in. The dashboard only reads the database and never touches Kafka.
+- **Reusability.** The feature code in [robotrack/analytics.py](robotrack/analytics.py) is the same function live, in training and in evaluation ([robotrack/replay.py](robotrack/replay.py)), so the classifier is never scored on features computed differently from the ones it was trained on. One `docker-compose.yml` runs locally, in CI and on the public server; the server adds only an HTTPS overlay.
+- **Scalability.** Telemetry and alerts are keyed by `robot_id` across four partitions, so each consumer group can run up to four copies in parallel while every joint's readings stay in order. Adding analytics and then maintenance needed no change to the producer or the storage consumer, because each reads the stream under its own group. The limit: one Kafka broker and one PostgreSQL server, so growing much further would need more partitions and a replicated cluster.
+- **Reliability.** Delivery is at-least-once with idempotent writes ([see above](#reliability-and-stream-processing)), and work order IDs are deterministic, so a replayed message never duplicates anything. Schema upgrades are idempotent and run under a database lock, so services starting together cannot collide ([robotrack/schema.py](robotrack/schema.py)). Containers restart on failure and wait for Kafka and PostgreSQL health checks. CI runs the whole stack on x86 and ARM before anything deploys.
+- **Observability.** Every row records when it was written (`ingested_at`, `processed_at`), and the dashboard turns that into live throughput and delay per table. The status chip turns to *Stale* when new data stops arriving, instead of showing old numbers as current. [scripts/verify_pipeline.py](scripts/verify_pipeline.py) checks a running stack end to end. Missing: alerting to a person when the site goes down.
+- **Data quality and governance.** Columns are typed, with checks such as non-negative torque, vibration and power, and a fixed set of work order statuses. The simulator's fault label is stored for scoring but kept out of every model input, and tests enforce this. Raw and derived data are kept for 14 days, with all-time totals preserved. The site and README label the data as simulated, and model results are versioned in [docs/model-evaluation.json](docs/model-evaluation.json).
+- **Security.** The database password is generated on each machine and never committed. Only the HTTPS proxy is reachable from the internet, behind a firewall. Containers run as a non-root user. The server pulls tested commits itself, so GitHub holds no deploy keys and the server accepts no inbound deploys. The dashboard bundles its font, so visitors' browsers make no third-party requests. Next step: give the dashboard a read-only database user instead of sharing the writers' login.
+- **Efficiency.** The 14-day event count is a running total rather than a count over millions of rows. Indexes match the dashboard's queries, including a partial index on open work orders, and live status cards scan only the newest 30 seconds. Retention deletes in batches of 5,000 rows. Limiting the classifier to one thread cut the analytics service from about half a CPU core to almost nothing. The whole stack, with two weeks of data, uses about 1.3–1.4 GB of memory on a single-core server.
+
 ## Tests and demonstration
 
 ```bash
@@ -258,11 +335,12 @@ dashboard/robot_view/    Live robot view: TypeScript Streamlit component
 dashboard/static/        Banner image (served by Streamlit)
 scripts/train_classifier.py  Train the fault classifier
 scripts/evaluate.py      Reproducible evaluation on held-out seeds
+scripts/fault_signatures.py  Fault signatures and feature importance for the engineering notes
 scripts/verify_pipeline.py  Five-minute integration verification
 tests/                   Unit tests
 docker-compose.yml       Apache Kafka (2 topics), PostgreSQL, producer, 3 consumers, retention, dashboard
 deploy/vps/              Public-server setup, HTTPS proxy and automatic deployment
-docs/                    Deployment and evaluation evidence
+docs/                    Engineering notes, deployment guide and evaluation evidence
 .github/workflows/       Unit and Docker Compose integration tests
 ```
 
