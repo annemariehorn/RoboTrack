@@ -8,9 +8,9 @@ import html
 import sys
 from pathlib import Path
 
-TITLE = "RoboTrack | Fleet Intelligence"
-DESCRIPTION = ("Live industrial robot telemetry streamed through Apache Kafka into PostgreSQL, "
-               "with real-time sequential vibration anomaly detection.")
+TITLE = "RoboTrack | Robot fleet monitoring"
+DESCRIPTION = ("Simulated industrial robot telemetry streamed through Apache Kafka into PostgreSQL, "
+               "with anomaly detection, an ML fault classifier and maintenance work orders.")
 URL = "https://robotrack.annemariehorn.com"
 
 
