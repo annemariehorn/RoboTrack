@@ -192,15 +192,22 @@ st.markdown(f"""
   inset: 0; z-index: 2; margin: 0;}}
 [class*="st-key-wo_"] .stButton, [class*="st-key-wo_"] .stButton button {{width: 100%; height: 100%;}}
 [class*="st-key-wo_"] .stButton button {{opacity: 0; cursor: pointer;}}
-.rt-wo {{display: grid; grid-template-columns: 1.05fr 1.25fr 1.5fr .8fr 1.25fr 1.25fr; gap: 6px 14px;
-  align-items: center; background: {CARD}; border: 1px solid {LINE}; border-radius: 14px; padding: 12px 16px;
+.rt-wo {{display: grid; grid-template-columns: 1.05fr 1.25fr 1.5fr .8fr 1.25fr 1.25fr; gap: 4px 14px;
+  align-items: center; background: {CARD}; border: 1px solid {LINE}; border-radius: 14px; padding: 10px 14px;
   transition: border-color .2s;}}
 [class*="st-key-wo_"]:hover .rt-wo {{border-color: #45452A;}}
 .rt-wo.sel {{border-color: rgba(232, 225, 69, .55);}}
 .rt-wo span {{display: block; color: {MUTED}; font-size: .7rem;}}
 .rt-wo b {{color: {TEXT}; font-size: .86rem; font-weight: 650;}}
 .rt-wo .num {{color: {ACCENT}; font-weight: 800; letter-spacing: .02em;}}
-.rt-wo .act {{grid-column: 1 / -1; color: {MUTED}; font-size: .8rem; border-top: 1px dashed {LINE}; padding-top: 7px;}}
+.rt-wo .act {{grid-column: 1 / -1; color: {MUTED}; font-size: .78rem; border-top: 1px dashed {LINE}; padding-top: 6px;}}
+[data-testid="stVerticalBlockBorderWrapper"]:has(> div > .st-key-wo_list),
+[data-testid="stVerticalBlockBorderWrapper"]:has(> .st-key-wo_list) {{scrollbar-width: thin;
+  scrollbar-color: #3a3a36 transparent;}}
+.st-key-wo_list {{padding-right: 4px;}}
+.st-key-more_orders button {{background: transparent; border: 1px solid {LINE}; border-radius: 999px; color: {MUTED};
+  font-size: .82rem; font-weight: 600; padding: 4px 18px; min-height: 0;}}
+.st-key-more_orders button:hover {{border-color: #45452A; color: {TEXT};}}
 .rt-wo .ok {{color: {GOOD};}}
 .rt-wo .miss {{color: {BAD};}}
 .rt-sev {{display: inline-block; border-radius: 999px; padding: 2px 9px; font-size: .72rem; font-weight: 700;}}
@@ -782,6 +789,9 @@ def span(seconds):
     return f"{seconds // 3600} h {seconds % 3600 // 60:02d} min"
 
 
+COLLAPSED_ORDERS = 4
+
+
 @st.fragment(run_every=5)
 def maintenance():
     """Work orders opened by the maintenance consumer from the robot-alerts topic."""
@@ -790,7 +800,7 @@ def maintenance():
             orders = frame(db, """
                 SELECT number, robot_id, joint_id, opened_at, closed_at, last_update_at, status, cause, confidence,
                        severity, recommended_action, simulated_fault, by_vibration_model, by_classifier
-                FROM work_orders ORDER BY opened_at DESC LIMIT 10
+                FROM work_orders ORDER BY opened_at DESC LIMIT 30
             """)
             stats = db.execute("""
                 SELECT count(*) FILTER (WHERE status = 'open') AS open,
@@ -829,8 +839,11 @@ def maintenance():
         if orders.empty:
             st.markdown('<div class="rt-empty">No work orders yet. The fleet is running normally; the first one '
                         'opens when a joint shows a fault pattern.</div>', unsafe_allow_html=True)
-        with st.container(key="wo_list"):
-            for o in orders.itertuples():
+        expanded = st.session_state.get("orders_expanded", False)
+        shown = orders if expanded else orders.head(COLLAPSED_ORDERS)
+        # Expanded, the list becomes a scrollable box so the page itself stays short.
+        with st.container(key="wo_list", height=470 if expanded else None, border=False):
+            for o in shown.itertuples():
                 if o.status == "open":
                     status = '<span class="rt-pill bad"><i></i>Open</span>'
                     when, lasted = ago(o.opened_at, now), f"open {span((now - o.opened_at).total_seconds())}"
@@ -864,6 +877,10 @@ def maintenance():
                     if st.button(f"Show {o.robot_id} {o.joint_id} for WO-{o.number}", key=f"wob_{o.number}"):
                         st.session_state["pending_robot"] = o.robot_id
                         pick("joint", o.joint_id)
+        if len(orders) > COLLAPSED_ORDERS:
+            more = len(orders) - COLLAPSED_ORDERS
+            st.button("Show less ↑" if expanded else f"Show {more} more ↓", key="more_orders",
+                      on_click=lambda: st.session_state.update(orders_expanded=not expanded))
     with right:
         with card("causes", "Causes, last 7 days"):
             if causes.empty:
