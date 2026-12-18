@@ -1,12 +1,12 @@
 # Engineering notes: fault physics
 
-Why each simulated fault looks the way it does, what that does to the measurements, and what the classifier learned to use. Every number below comes from [fault-signatures.json](fault-signatures.json), produced by `python -m scripts.fault_signatures`. That script replays 6 simulated hours (seeds 911–913, which were never used for training) through the live analytics code.
+Why each simulated fault looks the way it does, what that does to the measurements, and what the classifier learned to use. The measured numbers below come from [fault-signatures.json](fault-signatures.json), produced by `python -m scripts.fault_signatures`. That script replays 6 simulated hours (seeds 911–913, which were never used for training) through the live analytics code.
 
 ## A healthy joint
 
 Each joint follows a periodic motion. The simulator derives the other readings from that motion:
 
-- **Torque** follows the task's load and the motion phase, scaled to the joint: shoulder and elbow joints carry the most, the wrist axes the least.
+- **Torque** follows the task's load and the motion phase, scaled to the joint: the base, shoulder and elbow carry the most, the wrist axes the least.
 - **Power** is an 8 W idle draw plus mechanical power (torque × angular speed) divided by a nominal efficiency of 0.86.
 - **Motor temperature** moves toward a load-dependent steady state with a first-order lag. Its time constant is 50 s, much shorter than a real motor's (minutes to hours), so that changes show up within a demo.
 - **Vibration** rises with speed and torque, plus noise that is correlated from one reading to the next, as real sensor noise usually is.

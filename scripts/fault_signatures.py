@@ -1,6 +1,6 @@
 """Measure each fault's signature and which features the classifier relies on.
 
-Replays held-out seeds (the same ones as scripts/evaluate.py) through the live analytics code and writes
+Replays three of the held-out seeds used by scripts/evaluate.py through the live analytics code and writes
 docs/fault-signatures.json, which docs/engineering-notes.md quotes:
 
 - the median of each feature during each fault versus normal running
