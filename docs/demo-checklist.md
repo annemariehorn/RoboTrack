@@ -2,6 +2,8 @@
 
 Use this list before submitting the GitHub repository and dashboard links on Canvas.
 
+*Written for the December 2026 submission. The dashboard has since grown (maintenance work orders, a fault classifier, more KPIs and charts); every item below still holds.*
+
 | Criterion | Evidence | Points |
 |---|---|---:|
 | Data source and producer | Generator emits 24 readings every 2 seconds with 15 named fields; producer logs successful writes | 15 |

@@ -1,6 +1,6 @@
 # Deploy RoboTrack
 
-The public dashboard, https://robotrack.annemariehorn.com, runs on a small Linux server with Docker Compose. The server runs the whole pipeline (Kafka, PostgreSQL, the producer, both consumers, the retention service and Streamlit) around the clock, behind an HTTPS proxy.
+The public dashboard, https://robotrack.annemariehorn.com, runs on a small Linux server with Docker Compose. The server runs the whole pipeline (Kafka, PostgreSQL, the producer, all three consumers, the retention service and Streamlit) around the clock, behind an HTTPS proxy.
 
 ## One-time setup
 

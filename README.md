@@ -72,7 +72,7 @@ Requirements: Docker Engine/Desktop with Compose v2, a reasonably recent machine
 
    ```bash
    docker compose ps
-   docker compose logs -f producer storage analytics
+   docker compose logs -f producer storage analytics maintenance
    # In a separate terminal:
    docker compose exec -T analytics python -m scripts.verify_pipeline --seconds 305
    ```
