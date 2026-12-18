@@ -50,7 +50,10 @@ st.markdown(f"""
 .stApp, .stApp p, .stApp span, .stApp div, .stApp label, .stApp button, .stApp h1, .stApp h2,
 .stApp h3, .stApp h4 {{font-family: {FONT};}}
 .stApp [data-testid="stIconMaterial"] {{font-family: 'Material Symbols Rounded';}}
-[data-testid="stHeader"] {{background: transparent;}}
+[data-testid="stHeader"] {{display: none;}}
+[data-testid="stMain"], [data-testid="stAppViewContainer"], html {{scroll-behavior: smooth;}}
+/* Streamlit sizes blocks to their section's full width including padding; keep them inside it. */
+[data-testid="stElementContainer"], [data-testid="stMarkdown"] {{max-width: 100%;}}
 [data-testid="stDecoration"] {{display: none;}}
 /* Visitors do not need Streamlit's running indicator, Stop button or menu (it can switch to light theme). */
 [data-testid="stToolbar"], [data-testid="stStatusWidget"] {{display: none !important;}}
@@ -237,6 +240,30 @@ st.markdown(f"""
   .rt-pipe-stats {{grid-template-columns: 1fr;}}
   .rt-wo {{grid-template-columns: 1fr 1fr;}}
 }}
+/* Section bar: stays pinned to the top while scrolling */
+/* The bar updates live, so Streamlit wraps it in its own block: pin that wrapper, not the element inside it. */
+[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVerticalBlock"] >
+  [data-testid="stElementContainer"] .rt-jump) {{position: sticky; top: 8px; z-index: 60;}}
+.rt-jump {{display: flex; align-items: center; gap: 4px; padding: 6px; margin-bottom: 6px; overflow-x: auto;
+  scrollbar-width: none; background: rgba(11, 11, 11, .78); backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px); border: 1px solid {LINE}; border-radius: 999px;}}
+.rt-jump::-webkit-scrollbar {{display: none;}}
+.rt-jump a {{display: flex; align-items: center; gap: 8px; white-space: nowrap; color: {MUTED} !important;
+  text-decoration: none !important; font-size: .86rem; font-weight: 600; padding: 8px 16px; border-radius: 999px;
+  transition: background .15s, color .15s;}}
+.rt-jump a:hover {{color: {TEXT} !important; background: #1d1d1d;}}
+.rt-jump a span {{color: {FAINT}; font-weight: 500;}}
+.rt-jump i {{width: 7px; height: 7px; border-radius: 50%; background: {GOOD};}}
+.rt-jump i.bad {{background: {BAD}; box-shadow: 0 0 0 3px rgba(255, 107, 94, .2);}}
+.rt-jump em {{font-style: normal; background: {BAD}; color: #160806; border-radius: 999px; min-width: 19px;
+  padding: 1px 6px; font-size: .72rem; font-weight: 800; text-align: center;}}
+.rt-jump .top {{margin-left: auto;}}
+.rt-anchor {{display: block; height: 0; scroll-margin-top: 124px;}}
+@media (max-width: 720px) {{
+  .rt-jump a {{padding: 7px 12px; font-size: .82rem;}}
+  .rt-jump a span {{display: none;}}
+  .rt-jump .top {{order: -1; margin-left: 0;}}
+}}
 .rt-footer {{color: {FAINT}; font-size: .78rem; text-align: center; padding-top: 10px;}}
 .rt-footer a {{color: {MUTED} !important;}}
 </style>
@@ -249,6 +276,7 @@ LOGO = f"""<svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
  stroke-linecap="round"/></svg>"""
 
 st.markdown(f"""
+<span id="top" class="rt-anchor"></span>
 <div class="rt-nav">
   <div class="rt-brand">{LOGO}<div class="rt-word">ROBOTRACK</div></div>
   <div class="rt-actions">
@@ -257,6 +285,31 @@ st.markdown(f"""
   </div>
 </div>
 """, unsafe_allow_html=True)
+
+
+@st.fragment(run_every=5)
+def section_bar():
+    """Jump links to each section, pinned to the top, with live counts from the work orders."""
+    open_orders = robots = 0
+    try:
+        with connect_db() as db:
+            row = db.execute("SELECT count(*) AS n, count(DISTINCT robot_id) AS robots FROM work_orders "
+                             "WHERE status = 'open'").fetchone()
+            open_orders, robots = row["n"], row["robots"]
+    except Exception:
+        pass  # table not there yet: show the links without counts
+    robot, joint = selected("f_robot", "ROBOT-03"), selected("f_joint", "J2")
+    fleet = (f'<i class="bad" title="{robots} robot{"s" if robots != 1 else ""} with an open work order"></i>'
+             if robots else '<i title="No open work orders"></i>')
+    badge = f'<em title="{open_orders} open work order{"s" if open_orders != 1 else ""}">{open_orders}</em>' \
+        if open_orders else ""
+    st.markdown(f"""<nav class="rt-jump" aria-label="Page sections">
+  <a href="#fleet" target="_self">{fleet}Fleet</a>
+  <a href="#maintenance" target="_self">Maintenance{badge}</a>
+  <a href="#detail" target="_self">Robot detail<span>{robot.replace("ROBOT-", "R-")} · {joint}</span></a>
+  <a href="#pipeline" target="_self">Data pipeline</a>
+  <a class="top" href="#top" target="_self">↑ Top</a>
+</nav>""", unsafe_allow_html=True)
 
 
 def frame(db, sql, params=()):
@@ -434,7 +487,8 @@ def overview():
 
     with st.container(key="panel_kpi"):
         head, status = st.columns([3, 2], vertical_alignment="center")
-        head.markdown('<p class="rt-panel-title">Fleet overview</p>', unsafe_allow_html=True)
+        head.markdown('<span id="fleet" class="rt-anchor"></span><p class="rt-panel-title">Fleet overview</p>',
+                      unsafe_allow_html=True)
         if fleet.empty or summary["latest"] is None:
             st.info("Waiting for the first Kafka events to reach PostgreSQL...")
             return
@@ -896,17 +950,19 @@ for kind in ("robot", "joint"):
 for key, default in (("f_robot", "ROBOT-03"), ("f_joint", "J2"), ("f_minutes", 5)):
     st.session_state.setdefault(key, default)
 
+section_bar()
 overview()
 
 with st.container(key="panel_maint"):
-    st.markdown('<p class="rt-panel-title">Maintenance</p>'
+    st.markdown('<span id="maintenance" class="rt-anchor"></span><p class="rt-panel-title">Maintenance</p>'
                 '<p class="rt-sub">Opened automatically when a joint shows a fault. Select one to inspect the '
                 'joint.</p>', unsafe_allow_html=True)
     maintenance()
 
 with st.container(key="panel_viz"):
     title, filters = st.columns([1.5, 6], vertical_alignment="bottom")
-    title.markdown('<p class="rt-panel-title">Robot detail</p>', unsafe_allow_html=True)
+    title.markdown('<span id="detail" class="rt-anchor"></span><p class="rt-panel-title">Robot detail</p>',
+                   unsafe_allow_html=True)
     with filters.container(key="filters"):
         f1, f2, f3 = st.columns([4, 5, 3.6])
         f1.segmented_control("Robot", list(ROBOTS), key="f_robot", format_func=lambda r: r.replace("ROBOT-", "R-"))
@@ -915,7 +971,7 @@ with st.container(key="panel_viz"):
     visuals(selected("f_robot", "ROBOT-03"), selected("f_joint", "J2"), selected("f_minutes", 5))
 
 with st.container(key="panel_pipe"):
-    st.markdown('<p class="rt-panel-title">How the data moves</p>'
+    st.markdown('<span id="pipeline" class="rt-anchor"></span><p class="rt-panel-title">How the data moves</p>'
                 '<p class="rt-sub">Storage and analytics read the same Kafka topic independently; alerts travel '
                 'on a second topic to the maintenance consumer.</p>',
                 unsafe_allow_html=True)
