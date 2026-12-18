@@ -9,7 +9,7 @@
 
 RoboTrack is an end-to-end data engineering project, first built for IDS 706 at Duke University. It models joint-level telemetry from four industrial robotic arms, streams each measurement through Apache Kafka, stores raw and derived measurements in PostgreSQL, detects and diagnoses faults with a statistical model and a machine-learning classifier, opens maintenance work orders, and presents it all live through Streamlit.
 
-The engineering use case is condition monitoring: an engineer can see how joint motion, mechanical load, temperature and vibration evolve and identify sustained abnormal vibration. All readings are synthetic; this is a demonstration, not a certified safety or maintenance system.
+The engineering use case is condition monitoring: an engineer can see how joint motion, mechanical load, temperature and vibration evolve, and is told when a joint develops a fault and what to do about it. All readings are synthetic; this is a demonstration, not a certified safety or maintenance system.
 
 ## The story
 
@@ -72,7 +72,7 @@ Requirements: Docker Engine/Desktop with Compose v2, a reasonably recent machine
 
 4. Open **http://localhost:8501**. The dashboard begins updating automatically each two seconds. The vibration model warms up in about 50 seconds and the classifier in 2 minutes; the first simulated fault starts about 3 minutes after the producer, then one every few minutes at random. Its work order appears in the Maintenance section.
 
-5. Verify the services and five-minute streaming requirement:
+5. Check that every service is running and data is flowing (the last command watches both tables grow for five minutes):
 
    ```bash
    docker compose ps
@@ -232,7 +232,7 @@ Dashboard queries only scan the newest 30 seconds of each table for the live sta
 
 The robot view's compiled files (`dashboard/robot_view/frontend/dist`) are committed, so building the Docker image needs no Node.js. After editing its TypeScript, rebuild with `cd dashboard/robot_view/frontend && npm install && npm run build`.
 
-## Sequential modeling extension
+## Vibration anomaly model
 
 The model is a causal load-adjusted EWMA predictor with one-sided CUSUM residual detection. For event t with measured vibration v, velocity magnitude u, and torque magnitude T:
 
@@ -336,7 +336,7 @@ dashboard/static/        Banner image (served by Streamlit)
 scripts/train_classifier.py  Train the fault classifier
 scripts/evaluate.py      Reproducible evaluation on held-out seeds
 scripts/fault_signatures.py  Fault signatures and feature importance for the engineering notes
-scripts/verify_pipeline.py  Five-minute integration verification
+scripts/verify_pipeline.py  Checks a running stack end to end
 tests/                   Unit tests
 docker-compose.yml       Apache Kafka (2 topics), PostgreSQL, producer, 3 consumers, retention, dashboard
 deploy/vps/              Public-server setup, HTTPS proxy and automatic deployment
