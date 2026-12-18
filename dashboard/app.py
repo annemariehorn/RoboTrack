@@ -251,15 +251,19 @@ st.markdown(f"""
 /* The bar updates live, so Streamlit wraps it in its own block: pin that wrapper, not the element inside it. */
 [data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVerticalBlock"] >
   [data-testid="stElementContainer"] .rt-jump) {{position: sticky; top: 8px; z-index: 60;}}
-.rt-jump {{display: flex; align-items: center; gap: 4px; padding: 6px; margin-bottom: 6px; overflow-x: auto;
-  scrollbar-width: none; background: rgba(11, 11, 11, .78); backdrop-filter: blur(14px);
+.rt-jump {{display: flex; align-items: center; gap: 6px; padding: 7px; margin-bottom: 6px; overflow-x: auto;
+  scrollbar-width: none; background: rgba(11, 11, 11, .82); backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px); border: 1px solid {LINE}; border-radius: 999px;}}
 .rt-jump::-webkit-scrollbar {{display: none;}}
-.rt-jump a {{display: flex; align-items: center; gap: 8px; white-space: nowrap; color: {MUTED} !important;
-  text-decoration: none !important; font-size: .86rem; font-weight: 600; padding: 8px 16px; border-radius: 999px;
-  transition: background .15s, color .15s;}}
-.rt-jump a:hover {{color: {TEXT} !important; background: #1d1d1d;}}
-.rt-jump a span {{color: {FAINT}; font-weight: 500;}}
+.rt-jump b {{color: {FAINT}; font-size: .7rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase;
+  white-space: nowrap; padding: 0 8px 0 12px;}}
+/* Each link is a filled, outlined pill so it reads as a button, not page text. */
+.rt-jump a {{display: flex; align-items: center; gap: 8px; white-space: nowrap; color: {TEXT} !important;
+  text-decoration: none !important; font-size: .86rem; font-weight: 600; padding: 7px 15px; border-radius: 999px;
+  background: #1a1a1a; border: 1px solid #2e2e2e; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04);
+  transition: background .15s, color .15s, border-color .15s;}}
+.rt-jump a:hover {{color: {ACCENT} !important; background: #1f1f12; border-color: #5a5a2c;}}
+.rt-jump a span {{color: {MUTED}; font-weight: 500;}}
 .rt-jump i {{width: 7px; height: 7px; border-radius: 50%; background: {GOOD};}}
 .rt-jump i.bad {{background: {BAD}; box-shadow: 0 0 0 3px rgba(255, 107, 94, .2);}}
 .rt-jump em {{font-style: normal; background: {BAD}; color: #160806; border-radius: 999px; min-width: 19px;
@@ -268,7 +272,7 @@ st.markdown(f"""
 .rt-anchor {{display: block; height: 0; scroll-margin-top: 124px;}}
 @media (max-width: 720px) {{
   .rt-jump a {{padding: 7px 12px; font-size: .82rem;}}
-  .rt-jump a span {{display: none;}}
+  .rt-jump a span, .rt-jump b {{display: none;}}
   .rt-jump .top {{order: -1; margin-left: 0;}}
 }}
 .rt-footer {{color: {FAINT}; font-size: .78rem; text-align: center; padding-top: 10px;}}
@@ -311,6 +315,7 @@ def section_bar():
     badge = f'<em title="{open_orders} open work order{"s" if open_orders != 1 else ""}">{open_orders}</em>' \
         if open_orders else ""
     st.markdown(f"""<nav class="rt-jump" aria-label="Page sections">
+  <b>Jump to</b>
   <a href="#fleet" target="_self">{fleet}Fleet</a>
   <a href="#maintenance" target="_self">Maintenance{badge}</a>
   <a href="#detail" target="_self">Robot detail<span>{robot.replace("ROBOT-", "R-")} · {joint}</span></a>
