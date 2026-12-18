@@ -70,7 +70,7 @@ Requirements: Docker Engine/Desktop with Compose v2, a reasonably recent machine
    docker compose up --build -d
    ```
 
-4. Open **http://localhost:8501**. The dashboard begins updating automatically each two seconds. The vibration model warms up in about 50 seconds and the classifier in 2 minutes; the first simulated fault starts about 3 minutes after the producer, then one every few minutes at random. Its work order appears in the Maintenance section.
+4. Open **http://localhost:8501**. The dashboard updates itself every few seconds. The vibration model warms up in about 50 seconds and the classifier in 2 minutes; the first simulated fault starts about 3 minutes after the producer, then one every few minutes at random. Its work order appears in the Maintenance section.
 
 5. Check that every service is running and data is flowing (the last command watches both tables grow for five minutes):
 
