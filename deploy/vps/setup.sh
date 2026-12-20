@@ -65,6 +65,7 @@ main() {
   if [ ! -f .env ]; then
     cp .env.example .env
     sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 18)/" .env
+    sed -i "s/^PREFECT_API_AUTH_STRING=.*/PREFECT_API_AUTH_STRING=robotrack:$(openssl rand -hex 18)/" .env
   fi
   sed -i "s/^SITE_ADDRESS=.*/SITE_ADDRESS=$site/" .env
   chmod 600 .env

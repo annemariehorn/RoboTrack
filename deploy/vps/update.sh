@@ -25,9 +25,20 @@ deploy_scope() {
   echo "$scope"
 }
 
+# Settings files created before a feature existed get its generated secret once (e.g. Prefect's credential).
+ensure_secrets() {
+  [ -f .env ] || return 0
+  if ! grep -q '^PREFECT_API_AUTH_STRING=.' .env; then
+    sed -i '/^PREFECT_API_AUTH_STRING=/d' .env
+    echo "PREFECT_API_AUTH_STRING=robotrack:$(openssl rand -hex 18)" >> .env
+    echo "Added a generated Prefect credential to .env"
+  fi
+}
+
 main() {
   set -euo pipefail
   cd "$(dirname "$0")/../.."
+  ensure_secrets
   local repo api sha current
   repo=$(git remote get-url origin | sed -E 's#(https://github.com/|git@github.com:)##; s#\.git$##')
   api="https://api.github.com/repos/$repo/actions/workflows/ci.yml/runs?branch=main&status=success&per_page=1"

@@ -30,3 +30,27 @@ def scope(*paths):
 ])
 def test_deploy_scope(paths, expected):
     assert scope(*paths) == expected
+
+
+def run_ensure_secrets(env_text, tmp_path):
+    body = SCRIPT.read_text()
+    start = body.index("ensure_secrets() {")
+    end = body.index("\n}\n", start) + 3
+    (tmp_path / ".env").write_text(env_text)
+    subprocess.run(["bash", "-c", body[start:end] + "\nensure_secrets"], cwd=tmp_path, check=True,
+                   capture_output=True)
+    return (tmp_path / ".env").read_text()
+
+
+def test_older_settings_file_gets_a_prefect_credential_once(tmp_path):
+    first = run_ensure_secrets("POSTGRES_PASSWORD=abc\nSITE_ADDRESS=robotrack.example.com\n", tmp_path)
+    lines = [l for l in first.splitlines() if l.startswith("PREFECT_API_AUTH_STRING=")]
+    assert len(lines) == 1 and lines[0].startswith("PREFECT_API_AUTH_STRING=robotrack:") and len(lines[0]) > 50
+    assert "POSTGRES_PASSWORD=abc" in first
+    assert run_ensure_secrets(first, tmp_path) == first          # never replaced once set
+
+
+def test_empty_prefect_credential_is_filled_in(tmp_path):
+    out = run_ensure_secrets("POSTGRES_PASSWORD=abc\nPREFECT_API_AUTH_STRING=\n", tmp_path)
+    lines = [l for l in out.splitlines() if l.startswith("PREFECT_API_AUTH_STRING=")]
+    assert len(lines) == 1 and len(lines[0]) > 50
