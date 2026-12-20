@@ -9,7 +9,7 @@
 
 RoboTrack is an end-to-end data engineering project, first built for IDS 706 at Duke University. It models joint-level telemetry from four industrial robotic arms, streams each measurement through Apache Kafka, stores raw and derived measurements in PostgreSQL, detects and diagnoses faults with a statistical model and a machine-learning classifier, opens maintenance work orders, and presents it all live through Streamlit.
 
-The engineering use case is condition monitoring: an engineer can see how joint motion, mechanical load, temperature and vibration evolve, and is told when a joint develops a fault and what to do about it. All readings are synthetic; this is a demonstration, not a certified safety or maintenance system.
+The engineering use case is condition monitoring: an engineer can see how joint motion, mechanical load, temperature and vibration evolve, and is told when a joint develops a fault and what to do about it. The live readings are synthetic; an [offline study](docs/real-robot-data.md) tests the same detection approach on a real robot arm. This is a demonstration, not a certified safety or maintenance system.
 
 ## The story
 
@@ -285,6 +285,16 @@ The vibration model's reading-level recall is low by design now: it never fires 
 
 **Limitations:** these numbers come from the same simulator family the model was trained on, with four fault types whose signatures were designed to be distinguishable, so they say the pipeline works end to end, not how it would perform on a real robot. Real equipment would need labelled maintenance history, calibration per robot and evaluation on fault types the model has never seen.
 
+### Real robot data
+
+[docs/real-robot-data.md](docs/real-robot-data.md) applies the same approach to [voraus-AD](https://github.com/vorausrobotik/voraus-ad-dataset): 2,122 pick-and-place cycles from a real six-axis robot arm, 755 of them with one of 12 deliberately caused faults. Each cycle is reduced to 45 physical summaries, and the detector learns only from normal cycles.
+
+- **Normal behaviour moves between recording sessions.** A detector that knows only the first session flags 60% of later normal cycles. Re-baselining with confirmed-normal cycles from later sessions brings that down to 2.4%, while catching 69% of faults (AUROC 0.957).
+- **The effort signal works on real hardware.** A miscalibrated motor is located on the right joint 96% of the time from motor effort alone.
+- **It compares well with published work.** Under the dataset paper's own protocol, these simple summaries average 91.4% AUROC, against 93.6% for the paper's deep model and 87.4% for its best baseline.
+
+The dataset is licensed CC BY-NC-SA 4.0, so it isn't stored here: `python -m scripts.real_robot_study` downloads it and reproduces every number in [docs/real-robot-results.json](docs/real-robot-results.json).
+
 ## Design principles
 
 How the project handles the concerns behind most data engineering decisions, with where each one shows up in the code.
@@ -336,14 +346,15 @@ dashboard/static/        Banner image (served by Streamlit)
 scripts/train_classifier.py  Train the fault classifier
 scripts/evaluate.py      Reproducible evaluation on held-out seeds
 scripts/fault_signatures.py  Fault signatures and feature importance for the engineering notes
+scripts/real_robot_study.py  Offline study on real robot data (voraus-AD)
 scripts/verify_pipeline.py  Checks a running stack end to end
 tests/                   Unit tests
 docker-compose.yml       Apache Kafka (2 topics), PostgreSQL, producer, 3 consumers, retention, dashboard
 deploy/vps/              Public-server setup, HTTPS proxy and automatic deployment
-docs/                    Engineering notes, deployment guide and evaluation evidence
+docs/                    Engineering notes, real robot study, deployment guide and evaluation evidence
 .github/workflows/       Unit and Docker Compose integration tests
 ```
 
 ## Outcome and limitations
 
-RoboTrack demonstrates a full event-driven path from synthetic industrial joint readings to a database-backed monitoring interface, incorporating persisted real-time metrics, sequential anomaly detection, a machine-learning fault classifier and automatically maintained work orders. It runs continuously on a public HTTPS server with bounded storage and automatic deployment of tested commits. It is still a small-scale single-broker system, not a high-availability architecture: one server failure takes the dashboard offline until it restarts. Solid next steps include calibration with real vibration data, evaluating the classifier on fault types it was not trained on, letting technicians close work orders with what they found (which would become new training labels), uptime monitoring and a replicated Kafka cluster.
+RoboTrack demonstrates a full event-driven path from synthetic industrial joint readings to a database-backed monitoring interface, incorporating persisted real-time metrics, sequential anomaly detection, a machine-learning fault classifier and automatically maintained work orders. It runs continuously on a public HTTPS server with bounded storage and automatic deployment of tested commits. It is still a small-scale single-broker system, not a high-availability architecture: one server failure takes the dashboard offline until it restarts. Solid next steps include replaying the real robot data through the live pipeline, evaluating the classifier on fault types it was not trained on, letting technicians close work orders with what they found (which would become new training labels), uptime monitoring and a replicated Kafka cluster.

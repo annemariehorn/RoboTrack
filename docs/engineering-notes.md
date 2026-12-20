@@ -87,3 +87,5 @@ The action names the cause's usual fix: inspect and plan replacement of the bear
 - **Time scale:** real faults develop over days to months, not minutes, and thermal time constants are much longer.
 - **Thresholds:** real thresholds come from the machine's own history and from standards such as ISO 20816, which sets vibration severity zones by machine class. RoboTrack's thresholds are design assumptions for the simulation.
 - **Labels:** real fault labels come from maintenance records, which are incomplete and delayed. The simulator's labels are perfect and immediate.
+
+[real-robot-data.md](real-robot-data.md) tests the same approach on a real robot arm, including how friction and a miscalibrated motor show up in its drives.

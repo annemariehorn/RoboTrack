@@ -1,0 +1,956 @@
+{
+  "dataset": {
+    "name": "voraus-AD (100 Hz)",
+    "source": "https://media.vorausrobotik.com/voraus-ad-dataset-100hz.parquet",
+    "license": "CC BY-NC-SA 4.0",
+    "citation": "J. T. Brockmann, M. Rudolph, B. Rosenhahn, B. Wandt, The voraus-AD Dataset for Anomaly Detection in Robot Applications, IEEE Transactions on Robotics, 2024",
+    "cycles": 2122,
+    "normal": 1367,
+    "faulty": 755
+  },
+  "split": {
+    "train_normal": 948,
+    "recheck_normal": 208,
+    "eval_normal": 211,
+    "eval_faulty": 755
+  },
+  "summaries": {
+    "upfront": 45,
+    "drift_stable": 30,
+    "with_later_additions": 69
+  },
+  "session_shift_medians": {
+    "id_current_6": {
+      "PRE_A (training)": 0.00812,
+      "PRE_B": 0.00801,
+      "BETWEEN_A": 0.00801,
+      "BETWEEN_B": 0.01066,
+      "BETWEEN_C": 0.01052
+    },
+    "io_current": {
+      "PRE_A (training)": 0.08973,
+      "PRE_B": 0.08995,
+      "BETWEEN_A": 0.08934,
+      "BETWEEN_B": 0.08907,
+      "BETWEEN_C": 0.08855
+    }
+  },
+  "settings": {
+    "first session only / Mahalanobis": {
+      "auroc": 0.898,
+      "faults_caught": 0.98,
+      "false_alarms": 0.597,
+      "per_fault": {
+        "Axis friction": {
+          "n": 144,
+          "auroc": 0.917,
+          "caught": 1.0
+        },
+        "Extra axis weight": {
+          "n": 156,
+          "auroc": 0.966,
+          "caught": 1.0
+        },
+        "Collision: foam": {
+          "n": 72,
+          "auroc": 0.842,
+          "caught": 1.0
+        },
+        "Collision: cable": {
+          "n": 48,
+          "auroc": 0.91,
+          "caught": 1.0
+        },
+        "Collision: carton": {
+          "n": 22,
+          "auroc": 0.918,
+          "caught": 1.0
+        },
+        "Misgrip (gripper off)": {
+          "n": 11,
+          "auroc": 0.994,
+          "caught": 1.0
+        },
+        "Losing the can": {
+          "n": 74,
+          "auroc": 0.823,
+          "caught": 0.946
+        },
+        "Can weight varies": {
+          "n": 80,
+          "auroc": 0.672,
+          "caught": 0.863
+        },
+        "Cable tied to arm": {
+          "n": 10,
+          "auroc": 1.0,
+          "caught": 1.0
+        },
+        "Invalid grip position": {
+          "n": 12,
+          "auroc": 0.969,
+          "caught": 1.0
+        },
+        "Motor miscommutation": {
+          "n": 89,
+          "auroc": 1.0,
+          "caught": 1.0
+        },
+        "Unstable platform": {
+          "n": 37,
+          "auroc": 0.942,
+          "caught": 1.0
+        }
+      },
+      "false_alarms_by_session": {
+        "PRE_B": {
+          "n": 160,
+          "false_alarms": 84
+        },
+        "BETWEEN_A": {
+          "n": 19,
+          "false_alarms": 10
+        },
+        "BETWEEN_B": {
+          "n": 22,
+          "false_alarms": 22
+        },
+        "BETWEEN_C": {
+          "n": 10,
+          "false_alarms": 10
+        }
+      }
+    },
+    "first session only / Isolation Forest": {
+      "auroc": 0.743,
+      "faults_caught": 0.78,
+      "false_alarms": 0.46,
+      "per_fault": {
+        "Axis friction": {
+          "n": 144,
+          "auroc": 0.739,
+          "caught": 0.806
+        },
+        "Extra axis weight": {
+          "n": 156,
+          "auroc": 0.944,
+          "caught": 1.0
+        },
+        "Collision: foam": {
+          "n": 72,
+          "auroc": 0.684,
+          "caught": 0.764
+        },
+        "Collision: cable": {
+          "n": 48,
+          "auroc": 0.65,
+          "caught": 0.688
+        },
+        "Collision: carton": {
+          "n": 22,
+          "auroc": 0.702,
+          "caught": 0.682
+        },
+        "Misgrip (gripper off)": {
+          "n": 11,
+          "auroc": 0.945,
+          "caught": 1.0
+        },
+        "Losing the can": {
+          "n": 74,
+          "auroc": 0.52,
+          "caught": 0.554
+        },
+        "Can weight varies": {
+          "n": 80,
+          "auroc": 0.368,
+          "caught": 0.25
+        },
+        "Cable tied to arm": {
+          "n": 10,
+          "auroc": 0.899,
+          "caught": 1.0
+        },
+        "Invalid grip position": {
+          "n": 12,
+          "auroc": 0.766,
+          "caught": 0.833
+        },
+        "Motor miscommutation": {
+          "n": 89,
+          "auroc": 0.986,
+          "caught": 1.0
+        },
+        "Unstable platform": {
+          "n": 37,
+          "auroc": 0.735,
+          "caught": 0.892
+        }
+      },
+      "false_alarms_by_session": {
+        "PRE_B": {
+          "n": 160,
+          "false_alarms": 68
+        },
+        "BETWEEN_A": {
+          "n": 19,
+          "false_alarms": 1
+        },
+        "BETWEEN_B": {
+          "n": 22,
+          "false_alarms": 22
+        },
+        "BETWEEN_C": {
+          "n": 10,
+          "false_alarms": 6
+        }
+      }
+    },
+    "first session only / Worst z-score": {
+      "auroc": 0.834,
+      "faults_caught": 0.854,
+      "false_alarms": 0.346,
+      "per_fault": {
+        "Axis friction": {
+          "n": 144,
+          "auroc": 0.86,
+          "caught": 0.896
+        },
+        "Extra axis weight": {
+          "n": 156,
+          "auroc": 0.964,
+          "caught": 1.0
+        },
+        "Collision: foam": {
+          "n": 72,
+          "auroc": 0.751,
+          "caught": 0.778
+        },
+        "Collision: cable": {
+          "n": 48,
+          "auroc": 0.895,
+          "caught": 1.0
+        },
+        "Collision: carton": {
+          "n": 22,
+          "auroc": 0.91,
+          "caught": 1.0
+        },
+        "Misgrip (gripper off)": {
+          "n": 11,
+          "auroc": 0.897,
+          "caught": 1.0
+        },
+        "Losing the can": {
+          "n": 74,
+          "auroc": 0.662,
+          "caught": 0.622
+        },
+        "Can weight varies": {
+          "n": 80,
+          "auroc": 0.461,
+          "caught": 0.362
+        },
+        "Cable tied to arm": {
+          "n": 10,
+          "auroc": 1.0,
+          "caught": 1.0
+        },
+        "Invalid grip position": {
+          "n": 12,
+          "auroc": 0.93,
+          "caught": 1.0
+        },
+        "Motor miscommutation": {
+          "n": 89,
+          "auroc": 0.986,
+          "caught": 1.0
+        },
+        "Unstable platform": {
+          "n": 37,
+          "auroc": 0.914,
+          "caught": 1.0
+        }
+      },
+      "false_alarms_by_session": {
+        "PRE_B": {
+          "n": 160,
+          "false_alarms": 40
+        },
+        "BETWEEN_A": {
+          "n": 19,
+          "false_alarms": 1
+        },
+        "BETWEEN_B": {
+          "n": 22,
+          "false_alarms": 22
+        },
+        "BETWEEN_C": {
+          "n": 10,
+          "false_alarms": 10
+        }
+      }
+    },
+    "drift-stable only / Mahalanobis": {
+      "auroc": 0.765,
+      "faults_caught": 0.436,
+      "false_alarms": 0.019,
+      "per_fault": {
+        "Axis friction": {
+          "n": 144,
+          "auroc": 0.869,
+          "caught": 0.646
+        },
+        "Extra axis weight": {
+          "n": 156,
+          "auroc": 0.837,
+          "caught": 0.577
+        },
+        "Collision: foam": {
+          "n": 72,
+          "auroc": 0.692,
+          "caught": 0.222
+        },
+        "Collision: cable": {
+          "n": 48,
+          "auroc": 0.617,
+          "caught": 0.146
+        },
+        "Collision: carton": {
+          "n": 22,
+          "auroc": 0.543,
+          "caught": 0.045
+        },
+        "Misgrip (gripper off)": {
+          "n": 11,
+          "auroc": 0.998,
+          "caught": 1.0
+        },
+        "Losing the can": {
+          "n": 74,
+          "auroc": 0.578,
+          "caught": 0.108
+        },
+        "Can weight varies": {
+          "n": 80,
+          "auroc": 0.578,
+          "caught": 0.062
+        },
+        "Cable tied to arm": {
+          "n": 10,
+          "auroc": 1.0,
+          "caught": 1.0
+        },
+        "Invalid grip position": {
+          "n": 12,
+          "auroc": 0.753,
+          "caught": 0.167
+        },
+        "Motor miscommutation": {
+          "n": 89,
+          "auroc": 0.947,
+          "caught": 0.787
+        },
+        "Unstable platform": {
+          "n": 37,
+          "auroc": 0.747,
+          "caught": 0.432
+        }
+      },
+      "false_alarms_by_session": {
+        "PRE_B": {
+          "n": 160,
+          "false_alarms": 2
+        },
+        "BETWEEN_A": {
+          "n": 19,
+          "false_alarms": 0
+        },
+        "BETWEEN_B": {
+          "n": 22,
+          "false_alarms": 2
+        },
+        "BETWEEN_C": {
+          "n": 10,
+          "false_alarms": 0
+        }
+      }
+    },
+    "drift-stable only / Isolation Forest": {
+      "auroc": 0.694,
+      "faults_caught": 0.232,
+      "false_alarms": 0.038,
+      "per_fault": {
+        "Axis friction": {
+          "n": 144,
+          "auroc": 0.762,
+          "caught": 0.243
+        },
+        "Extra axis weight": {
+          "n": 156,
+          "auroc": 0.766,
+          "caught": 0.417
+        },
+        "Collision: foam": {
+          "n": 72,
+          "auroc": 0.649,
+          "caught": 0.139
+        },
+        "Collision: cable": {
+          "n": 48,
+          "auroc": 0.515,
+          "caught": 0.104
+        },
+        "Collision: carton": {
+          "n": 22,
+          "auroc": 0.593,
+          "caught": 0.045
+        },
+        "Misgrip (gripper off)": {
+          "n": 11,
+          "auroc": 0.971,
+          "caught": 0.818
+        },
+        "Losing the can": {
+          "n": 74,
+          "auroc": 0.524,
+          "caught": 0.095
+        },
+        "Can weight varies": {
+          "n": 80,
+          "auroc": 0.557,
+          "caught": 0.075
+        },
+        "Cable tied to arm": {
+          "n": 10,
+          "auroc": 0.902,
+          "caught": 0.6
+        },
+        "Invalid grip position": {
+          "n": 12,
+          "auroc": 0.747,
+          "caught": 0.333
+        },
+        "Motor miscommutation": {
+          "n": 89,
+          "auroc": 0.811,
+          "caught": 0.225
+        },
+        "Unstable platform": {
+          "n": 37,
+          "auroc": 0.698,
+          "caught": 0.189
+        }
+      },
+      "false_alarms_by_session": {
+        "PRE_B": {
+          "n": 160,
+          "false_alarms": 7
+        },
+        "BETWEEN_A": {
+          "n": 19,
+          "false_alarms": 0
+        },
+        "BETWEEN_B": {
+          "n": 22,
+          "false_alarms": 1
+        },
+        "BETWEEN_C": {
+          "n": 10,
+          "false_alarms": 0
+        }
+      }
+    },
+    "drift-stable only / Worst z-score": {
+      "auroc": 0.754,
+      "faults_caught": 0.397,
+      "false_alarms": 0.019,
+      "per_fault": {
+        "Axis friction": {
+          "n": 144,
+          "auroc": 0.865,
+          "caught": 0.632
+        },
+        "Extra axis weight": {
+          "n": 156,
+          "auroc": 0.783,
+          "caught": 0.558
+        },
+        "Collision: foam": {
+          "n": 72,
+          "auroc": 0.721,
+          "caught": 0.181
+        },
+        "Collision: cable": {
+          "n": 48,
+          "auroc": 0.62,
+          "caught": 0.021
+        },
+        "Collision: carton": {
+          "n": 22,
+          "auroc": 0.665,
+          "caught": 0.091
+        },
+        "Misgrip (gripper off)": {
+          "n": 11,
+          "auroc": 0.981,
+          "caught": 0.818
+        },
+        "Losing the can": {
+          "n": 74,
+          "auroc": 0.544,
+          "caught": 0.041
+        },
+        "Can weight varies": {
+          "n": 80,
+          "auroc": 0.605,
+          "caught": 0.037
+        },
+        "Cable tied to arm": {
+          "n": 10,
+          "auroc": 1.0,
+          "caught": 1.0
+        },
+        "Invalid grip position": {
+          "n": 12,
+          "auroc": 0.678,
+          "caught": 0.083
+        },
+        "Motor miscommutation": {
+          "n": 89,
+          "auroc": 0.913,
+          "caught": 0.753
+        },
+        "Unstable platform": {
+          "n": 37,
+          "auroc": 0.746,
+          "caught": 0.351
+        }
+      },
+      "false_alarms_by_session": {
+        "PRE_B": {
+          "n": 160,
+          "false_alarms": 3
+        },
+        "BETWEEN_A": {
+          "n": 19,
+          "false_alarms": 1
+        },
+        "BETWEEN_B": {
+          "n": 22,
+          "false_alarms": 0
+        },
+        "BETWEEN_C": {
+          "n": 10,
+          "false_alarms": 0
+        }
+      }
+    },
+    "re-baselined / Mahalanobis": {
+      "auroc": 0.957,
+      "faults_caught": 0.694,
+      "false_alarms": 0.024,
+      "per_fault": {
+        "Axis friction": {
+          "n": 144,
+          "auroc": 0.979,
+          "caught": 0.826
+        },
+        "Extra axis weight": {
+          "n": 156,
+          "auroc": 0.959,
+          "caught": 0.75
+        },
+        "Collision: foam": {
+          "n": 72,
+          "auroc": 0.921,
+          "caught": 0.389
+        },
+        "Collision: cable": {
+          "n": 48,
+          "auroc": 0.97,
+          "caught": 0.646
+        },
+        "Collision: carton": {
+          "n": 22,
+          "auroc": 0.879,
+          "caught": 0.455
+        },
+        "Misgrip (gripper off)": {
+          "n": 11,
+          "auroc": 1.0,
+          "caught": 1.0
+        },
+        "Losing the can": {
+          "n": 74,
+          "auroc": 0.959,
+          "caught": 0.649
+        },
+        "Can weight varies": {
+          "n": 80,
+          "auroc": 0.899,
+          "caught": 0.375
+        },
+        "Cable tied to arm": {
+          "n": 10,
+          "auroc": 1.0,
+          "caught": 1.0
+        },
+        "Invalid grip position": {
+          "n": 12,
+          "auroc": 0.982,
+          "caught": 0.917
+        },
+        "Motor miscommutation": {
+          "n": 89,
+          "auroc": 0.999,
+          "caught": 0.989
+        },
+        "Unstable platform": {
+          "n": 37,
+          "auroc": 0.955,
+          "caught": 0.568
+        }
+      },
+      "false_alarms_by_session": {
+        "PRE_B": {
+          "n": 160,
+          "false_alarms": 0
+        },
+        "BETWEEN_A": {
+          "n": 19,
+          "false_alarms": 0
+        },
+        "BETWEEN_B": {
+          "n": 22,
+          "false_alarms": 2
+        },
+        "BETWEEN_C": {
+          "n": 10,
+          "false_alarms": 3
+        }
+      }
+    },
+    "re-baselined / Isolation Forest": {
+      "auroc": 0.78,
+      "faults_caught": 0.23,
+      "false_alarms": 0.019,
+      "per_fault": {
+        "Axis friction": {
+          "n": 144,
+          "auroc": 0.742,
+          "caught": 0.021
+        },
+        "Extra axis weight": {
+          "n": 156,
+          "auroc": 0.953,
+          "caught": 0.494
+        },
+        "Collision: foam": {
+          "n": 72,
+          "auroc": 0.71,
+          "caught": 0.028
+        },
+        "Collision: cable": {
+          "n": 48,
+          "auroc": 0.763,
+          "caught": 0.042
+        },
+        "Collision: carton": {
+          "n": 22,
+          "auroc": 0.817,
+          "caught": 0.0
+        },
+        "Misgrip (gripper off)": {
+          "n": 11,
+          "auroc": 0.952,
+          "caught": 0.455
+        },
+        "Losing the can": {
+          "n": 74,
+          "auroc": 0.598,
+          "caught": 0.041
+        },
+        "Can weight varies": {
+          "n": 80,
+          "auroc": 0.428,
+          "caught": 0.0
+        },
+        "Cable tied to arm": {
+          "n": 10,
+          "auroc": 0.898,
+          "caught": 0.0
+        },
+        "Invalid grip position": {
+          "n": 12,
+          "auroc": 0.859,
+          "caught": 0.167
+        },
+        "Motor miscommutation": {
+          "n": 89,
+          "auroc": 0.989,
+          "caught": 0.876
+        },
+        "Unstable platform": {
+          "n": 37,
+          "auroc": 0.837,
+          "caught": 0.054
+        }
+      },
+      "false_alarms_by_session": {
+        "PRE_B": {
+          "n": 160,
+          "false_alarms": 0
+        },
+        "BETWEEN_A": {
+          "n": 19,
+          "false_alarms": 0
+        },
+        "BETWEEN_B": {
+          "n": 22,
+          "false_alarms": 4
+        },
+        "BETWEEN_C": {
+          "n": 10,
+          "false_alarms": 0
+        }
+      }
+    },
+    "re-baselined / Worst z-score": {
+      "auroc": 0.857,
+      "faults_caught": 0.376,
+      "false_alarms": 0.057,
+      "per_fault": {
+        "Axis friction": {
+          "n": 144,
+          "auroc": 0.879,
+          "caught": 0.361
+        },
+        "Extra axis weight": {
+          "n": 156,
+          "auroc": 0.963,
+          "caught": 0.647
+        },
+        "Collision: foam": {
+          "n": 72,
+          "auroc": 0.791,
+          "caught": 0.097
+        },
+        "Collision: cable": {
+          "n": 48,
+          "auroc": 0.897,
+          "caught": 0.25
+        },
+        "Collision: carton": {
+          "n": 22,
+          "auroc": 0.91,
+          "caught": 0.182
+        },
+        "Misgrip (gripper off)": {
+          "n": 11,
+          "auroc": 0.897,
+          "caught": 0.091
+        },
+        "Losing the can": {
+          "n": 74,
+          "auroc": 0.71,
+          "caught": 0.162
+        },
+        "Can weight varies": {
+          "n": 80,
+          "auroc": 0.569,
+          "caught": 0.0
+        },
+        "Cable tied to arm": {
+          "n": 10,
+          "auroc": 1.0,
+          "caught": 1.0
+        },
+        "Invalid grip position": {
+          "n": 12,
+          "auroc": 0.93,
+          "caught": 0.417
+        },
+        "Motor miscommutation": {
+          "n": 89,
+          "auroc": 0.983,
+          "caught": 0.809
+        },
+        "Unstable platform": {
+          "n": 37,
+          "auroc": 0.914,
+          "caught": 0.216
+        }
+      },
+      "false_alarms_by_session": {
+        "PRE_B": {
+          "n": 160,
+          "false_alarms": 0
+        },
+        "BETWEEN_A": {
+          "n": 19,
+          "false_alarms": 0
+        },
+        "BETWEEN_B": {
+          "n": 22,
+          "false_alarms": 10
+        },
+        "BETWEEN_C": {
+          "n": 10,
+          "false_alarms": 2
+        }
+      }
+    }
+  },
+  "re_baselined_intervals_95": {
+    "auroc": [
+      0.943,
+      0.968
+    ],
+    "faults_caught": [
+      0.664,
+      0.723
+    ],
+    "false_alarms": [
+      0.005,
+      0.047
+    ],
+    "Axis friction": [
+      0.966,
+      0.988
+    ],
+    "Extra axis weight": [
+      0.94,
+      0.974
+    ],
+    "Collision: foam": [
+      0.886,
+      0.95
+    ],
+    "Collision: cable": [
+      0.948,
+      0.987
+    ],
+    "Collision: carton": [
+      0.808,
+      0.936
+    ],
+    "Misgrip (gripper off)": [
+      1.0,
+      1.0
+    ],
+    "Losing the can": [
+      0.935,
+      0.978
+    ],
+    "Can weight varies": [
+      0.86,
+      0.935
+    ],
+    "Cable tied to arm": [
+      1.0,
+      1.0
+    ],
+    "Invalid grip position": [
+      0.953,
+      0.999
+    ],
+    "Motor miscommutation": [
+      0.997,
+      1.0
+    ],
+    "Unstable platform": [
+      0.923,
+      0.98
+    ]
+  },
+  "robustness_with_later_additions": {
+    "auroc": 0.955,
+    "faults_caught": 0.727,
+    "false_alarms": 0.043
+  },
+  "official_split": {
+    "upfront": {
+      "mean_auroc_pct": 91.4,
+      "per_fault_auroc_pct": {
+        "Axis friction": 92.3,
+        "Extra axis weight": 96.0,
+        "Collision: foam": 85.1,
+        "Collision: cable": 89.7,
+        "Collision: carton": 90.3,
+        "Misgrip (gripper off)": 97.9,
+        "Losing the can": 84.4,
+        "Can weight varies": 73.6,
+        "Cable tied to arm": 100.0,
+        "Invalid grip position": 94.7,
+        "Motor miscommutation": 100.0,
+        "Unstable platform": 92.8
+      }
+    },
+    "with_later_additions": {
+      "mean_auroc_pct": 92.2,
+      "per_fault_auroc_pct": {
+        "Axis friction": 92.8,
+        "Extra axis weight": 96.0,
+        "Collision: foam": 88.3,
+        "Collision: cable": 90.8,
+        "Collision: carton": 92.7,
+        "Misgrip (gripper off)": 97.8,
+        "Losing the can": 84.0,
+        "Can weight varies": 74.8,
+        "Cable tied to arm": 100.0,
+        "Invalid grip position": 95.3,
+        "Motor miscommutation": 100.0,
+        "Unstable platform": 93.8
+      }
+    },
+    "paper_mvt_flow_mean_pct": 93.6,
+    "paper_best_baseline_mean_pct": 87.4
+  },
+  "joint_localisation": {
+    "Axis friction / motor effort only": {
+      "right_joint": 0.264,
+      "by_joint": {
+        "J1": 0.8,
+        "J2": 0.1,
+        "J3": 0.0,
+        "J4": 0.73,
+        "J5": 0.06,
+        "J6": 0.0
+      }
+    },
+    "Axis friction / all of the joint's summaries": {
+      "right_joint": 0.66,
+      "by_joint": {
+        "J1": 1.0,
+        "J2": 0.81,
+        "J3": 0.0,
+        "J4": 0.8,
+        "J5": 0.55,
+        "J6": 1.0
+      }
+    },
+    "Motor miscommutation / motor effort only": {
+      "right_joint": 0.955,
+      "by_joint": {
+        "J1": 1.0,
+        "J2": 1.0,
+        "J3": 1.0,
+        "J4": 1.0,
+        "J5": 1.0,
+        "J6": 0.71
+      }
+    },
+    "Motor miscommutation / all of the joint's summaries": {
+      "right_joint": 0.629,
+      "by_joint": {
+        "J1": 1.0,
+        "J2": 0.27,
+        "J3": 0.92,
+        "J4": 0.54,
+        "J5": 0.05,
+        "J6": 1.0
+      }
+    }
+  }
+}
