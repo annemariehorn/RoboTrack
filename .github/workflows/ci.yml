@@ -21,8 +21,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Generate ephemeral database password
-        run: echo "POSTGRES_PASSWORD=$(openssl rand -hex 18)" > .env
+      - name: Generate ephemeral database password and Prefect credential
+        run: |
+          echo "POSTGRES_PASSWORD=$(openssl rand -hex 18)" > .env
+          echo "PREFECT_API_AUTH_STRING=robotrack:$(openssl rand -hex 18)" >> .env
       - name: Public-server overlay is valid (HTTPS proxy only, no other public ports)
         run: SITE_ADDRESS=robotrack.example.com docker compose -f docker-compose.yml -f deploy/vps/compose.vps.yml config -q
       - run: docker compose up -d --build
@@ -46,6 +48,31 @@ jobs:
         run: |
           docker compose exec -T postgres psql -U robotrack -d robotrack -tAc \
             "SELECT stored_telemetry = (SELECT count(*) FROM robot_telemetry) FROM pipeline_totals" | grep -qx t
+      - name: Prefect is private, requires its credential, and serves the nightly schedule
+        run: |
+          docker compose ps --status running prefect-server flows | grep -c -E "prefect-server|flows" | grep -qx 2
+          curl -fsS http://127.0.0.1:4200/api/health | grep -qx true
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:4200/api/flows/filter -H 'content-type: application/json' -d '{}')" = 401
+          docker compose exec -T flows python -c "
+          import asyncio
+          from prefect.client.orchestration import get_client
+          async def main():
+              async with get_client() as c:
+                  d = await c.read_deployment_by_name('robotrack-nightly/nightly')
+                  assert [s.schedule.cron for s in d.schedules] == ['30 0 * * *'], d.schedules
+          asyncio.run(main())"
+      - name: A run triggered through Prefect writes model-health and data-quality results
+        run: |
+          day=$(date -u +%F)
+          # Today is only minutes old, so the completeness check fails the run by design; results are still saved.
+          docker compose exec -T flows prefect deployment run robotrack-nightly/nightly --param day=$day \
+            --watch --watch-timeout 240 | tee run.log || true
+          grep -q "finished in state 'Failed'" run.log
+          docker compose exec -T postgres psql -U robotrack -d robotrack -tAc \
+            "SELECT count(*) FROM model_health_daily WHERE day = '$day'" | grep -qx 5
+          docker compose exec -T postgres psql -U robotrack -d robotrack -tAc \
+            "SELECT string_agg(check_name || '=' || status, ' ' ORDER BY check_name) FROM data_quality_daily WHERE day = '$day'" | tee checks.txt
+          grep -q "completeness=fail" checks.txt && grep -q "duplicates=pass" checks.txt && grep -q "impossible_values=pass" checks.txt
       - run: curl --fail --retry 10 --retry-delay 2 http://localhost:8501/_stcore/health
       - name: Served page has the RoboTrack title and link preview
         run: curl -fsS http://localhost:8501/ | grep -q 'og:title" content="RoboTrack'

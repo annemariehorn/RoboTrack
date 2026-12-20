@@ -6,7 +6,7 @@ The public dashboard, https://robotrack.annemariehorn.com, runs on a small Linux
 
 You need a Linux server (Ubuntu 24.04, about 4 GB of RAM or more, x86 or ARM64) with a public IP. Two tested options:
 
-- **Option A — Oracle Cloud Always Free ($0).** An Ampere ARM server that is free indefinitely. Oracle requires a credit card at sign-up for identity verification. Free capacity is sometimes unavailable in busy regions; if every availability domain reports *Out of capacity*, upgrading the account to **Pay As You Go** usually gets you a server right away, and Always Free resources stay free on it (set a small budget alert under Billing to be safe). Oracle may also reclaim Always Free servers it considers idle (CPU, network and memory all under 20% for 7 days) on free-only accounts. The live server uses about 1.3–1.4 GB of its 4 GB (roughly a third) with two weeks of data stored and the fault classifier loaded, above that line.
+- **Option A — Oracle Cloud Always Free ($0).** An Ampere ARM server that is free indefinitely. Oracle requires a credit card at sign-up for identity verification. Free capacity is sometimes unavailable in busy regions; if every availability domain reports *Out of capacity*, upgrading the account to **Pay As You Go** usually gets you a server right away, and Always Free resources stay free on it (set a small budget alert under Billing to be safe). Oracle may also reclaim Always Free servers it considers idle (CPU, network and memory all under 20% for 7 days) on free-only accounts. The live server uses about 1.3–1.4 GB of its 4 GB (roughly a third) with two weeks of data stored and the fault classifier loaded, plus about 350 MB for Prefect, above that line.
 - **Option B — Hetzner Cloud (about €6/month).** Simplest and most predictable. Use it if Oracle sign-up or capacity fails.
 
 ### Option A: create an Oracle Cloud Always Free server
@@ -53,7 +53,7 @@ While logged in to the server, paste:
 curl -fsSL https://raw.githubusercontent.com/annemariehorn/RoboTrack/main/deploy/vps/setup.sh | sudo bash -s -- robotrack.annemariehorn.com
 ```
 
-The script installs Docker, opens only SSH, HTTP and HTTPS in the server firewall, adds swap, clones the repository to `/opt/robotrack`, generates the database password in `/opt/robotrack/.env`, builds and starts every service, and installs the automatic-deployment timer. The first build takes about 5–10 minutes. It prints the server's public IP and the dashboard address when done.
+The script installs Docker, opens only SSH, HTTP and HTTPS in the server firewall, adds swap, clones the repository to `/opt/robotrack`, generates the database password and Prefect credential in `/opt/robotrack/.env`, builds and starts every service, and installs the automatic-deployment timer. The first build takes about 5–10 minutes. It prints the server's public IP and the dashboard address when done.
 
 ### Check it
 
@@ -64,7 +64,9 @@ Open https://robotrack.annemariehorn.com. The HTTPS certificate is issued automa
 - **Deploying changes:** push to `main`. After GitHub Actions passes, the server picks up the commit within 5 minutes. Nothing else to do.
 - **Force a redeploy:** on the server, `sudo /opt/robotrack/deploy/vps/update.sh --force` (restarts every service; normal deploys restart only what changed)
 - **See what is running:** `cd /opt/robotrack && sudo docker compose -f docker-compose.yml -f deploy/vps/compose.vps.yml ps`
-- **Read logs:** add `logs --tail=100 producer` (or `storage`, `analytics`, `retention`, `caddy`) to the same command.
+- **Read logs:** add `logs --tail=100 producer` (or `storage`, `analytics`, `retention`, `flows`, `caddy`) to the same command.
+- **Open Prefect's UI** (nightly runs, their logs and retries): it only listens on the server itself. From your computer, run `ssh -i <your-key> -L 4200:localhost:4200 ubuntu@<server-ip>`, keep that session open, and browse to http://localhost:4200. Sign in with the `PREFECT_API_AUTH_STRING` value from the server's `.env`, which you can print with `sudo grep PREFECT_API_AUTH_STRING /opt/robotrack/.env`. The setup and deploy scripts generate it.
+- **Score a day again:** `sudo docker compose -f docker-compose.yml -f deploy/vps/compose.vps.yml exec flows prefect deployment run robotrack-nightly/nightly --param day=2026-12-19`
 - **Deployment history:** `sudo journalctl -u robotrack-update --since today`
 - **Updates to Ubuntu:** every month or two, run `sudo apt update && sudo apt upgrade -y && sudo reboot`. The site is down for 2–3 minutes and every service restarts by itself.
 

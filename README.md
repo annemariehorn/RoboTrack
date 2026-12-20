@@ -38,7 +38,13 @@ flowchart TD
         Raw
         Derived
         Orders
+        Nightly[(model_health_daily, data_quality_daily)]
     end
+    Prefect[Prefect server, private] -->|00:30 UTC| Flow[Nightly flow: model health, data quality]
+    Raw -.-> Flow
+    Orders -.-> Flow
+    Flow --> Nightly
+    Nightly --> Dashboard
     Retention[Retention service] -.->|prunes rows older than 14 days| Raw
     Retention -.-> Derived
     Retention -.-> Orders
@@ -60,8 +66,8 @@ Requirements: Docker Engine/Desktop with Compose v2, a reasonably recent machine
 
    ```bash
    cp .env.example .env
-   # Edit .env and set POSTGRES_PASSWORD, or generate it:
-   python -c "import secrets; from pathlib import Path; p=Path('.env'); p.write_text(p.read_text().replace('POSTGRES_PASSWORD=','POSTGRES_PASSWORD='+secrets.token_hex(18),1))"
+   # Edit .env and set POSTGRES_PASSWORD and PREFECT_API_AUTH_STRING, or generate both:
+   python -c "import secrets; from pathlib import Path; p=Path('.env'); t=p.read_text(); t=t.replace('POSTGRES_PASSWORD=','POSTGRES_PASSWORD='+secrets.token_hex(18),1); p.write_text(t.replace('PREFECT_API_AUTH_STRING=','PREFECT_API_AUTH_STRING=robotrack:'+secrets.token_hex(18),1))"
    ```
 
 3. Start the entire pipeline with one command:
@@ -70,7 +76,7 @@ Requirements: Docker Engine/Desktop with Compose v2, a reasonably recent machine
    docker compose up --build -d
    ```
 
-4. Open **http://localhost:8501**. The dashboard updates itself every few seconds. The vibration model warms up in about 50 seconds and the classifier in 2 minutes; the first simulated fault starts about 3 minutes after the producer, then one every few minutes at random. Its work order appears in the Maintenance section.
+4. Open **http://localhost:8501**. The dashboard updates itself every few seconds. Prefect's UI is at **http://localhost:4200**; sign in with the `PREFECT_API_AUTH_STRING` value from `.env`. The vibration model warms up in about 50 seconds and the classifier in 2 minutes; the first simulated fault starts about 3 minutes after the producer, then one every few minutes at random. Its work order appears in the Maintenance section.
 
 5. Check that every service is running and data is flowing (the last command watches both tables grow for five minutes):
 
@@ -295,6 +301,19 @@ The vibration model's reading-level recall is low by design now: it never fires 
 
 The dataset is licensed CC BY-NC-SA 4.0, so it isn't stored here: `python -m scripts.real_robot_study` downloads it and reproduces every number in [docs/real-robot-results.json](docs/real-robot-results.json).
 
+## Orchestration: nightly checks
+
+A [Prefect](https://www.prefect.io) flow ([robotrack/flows.py](robotrack/flows.py)) runs every night at 00:30 UTC and scores the previous day. Kafka still handles everything live; Prefect handles the scheduled batch work around it.
+
+- **Model health.** The live alert system is scored against the simulator's ground truth with the same rules as the [offline evaluation](#evaluation): a fault is caught if a work order opens on that joint while the fault is active or within 40 seconds after it, and any other work order is false. The results are faults, caught, right cause, median time to a work order and false work orders. On a 25-minute test run, this scoring matched `scripts.evaluate` exactly.
+- **Data quality.** Completeness against the expected reading rate, the longest silence on any joint, physically impossible values, duplicate readings, readings the analytics stage missed, and how far each consumer lags behind Kafka.
+
+Results go to `model_health_daily` and `data_quality_daily`, and the dashboard's **Nightly checks** panel shows the last seven days. Each check runs as a Prefect task with two retries. A day with a failed data check is saved, then the run is marked failed, so problems show in Prefect's run history rather than passing silently. On startup the flow catches up on any day of the past week without a report, for example after downtime.
+
+Only work whose answer changes is scheduled. Retraining or re-evaluating on the fixed simulator would reproduce the same model and numbers every night. The telemetry regenerates itself, so a nightly backup would only protect work orders, and a copy on the same disk wouldn't survive a disk failure.
+
+Prefect's server stores its own state in SQLite on a volume and requires the credential in `.env`. Its UI listens on the server itself only; [docs/deployment.md](docs/deployment.md#day-to-day) shows how to open it through an SSH tunnel. The checks' logic lives in [robotrack/health.py](robotrack/health.py), which has no Prefect dependency, so it is unit-tested directly.
+
 ## Design principles
 
 How the project handles the concerns behind most data engineering decisions, with where each one shows up in the code.
@@ -303,10 +322,10 @@ How the project handles the concerns behind most data engineering decisions, wit
 - **Reusability.** The feature code in [robotrack/analytics.py](robotrack/analytics.py) is the same function live, in training and in evaluation ([robotrack/replay.py](robotrack/replay.py)), so the classifier is never scored on features computed differently from the ones it was trained on. One `docker-compose.yml` runs locally, in CI and on the public server; the server adds only an HTTPS overlay.
 - **Scalability.** Telemetry and alerts are keyed by `robot_id` across four partitions, so each consumer group can run up to four copies in parallel while every joint's readings stay in order. Adding the maintenance service later needed no change to the Kafka producer or the storage consumer, because each service reads under its own consumer group. The limit: one Kafka broker and one PostgreSQL server, so growing much further would need more partitions and a replicated cluster.
 - **Reliability.** Delivery is at-least-once with idempotent writes ([see above](#reliability-and-stream-processing)), and work order IDs are deterministic, so a replayed message never duplicates anything. Schema upgrades are idempotent and run under a database lock, so services starting together cannot collide ([robotrack/schema.py](robotrack/schema.py)). Containers restart on failure and wait for Kafka and PostgreSQL health checks. CI runs the whole stack on x86 and ARM before anything deploys.
-- **Observability.** Every row records when it was written (`ingested_at`, `processed_at`), and the dashboard turns that into live throughput and delay per table. The status chip turns to *Stale* when new data stops arriving, instead of showing old numbers as current. [scripts/verify_pipeline.py](scripts/verify_pipeline.py) checks a running stack end to end. Missing: alerting to a person when the site goes down.
+- **Observability.** Every row records when it was written (`ingested_at`, `processed_at`), and the dashboard turns that into live throughput and delay per table. The status chip turns to *Stale* when new data stops arriving, instead of showing old numbers as current. [scripts/verify_pipeline.py](scripts/verify_pipeline.py) checks a running stack end to end, and a [nightly flow](#orchestration-nightly-checks) scores the live system and checks the day's data. Missing: alerting to a person when the site goes down.
 - **Data quality and governance.** Columns are typed, with checks such as non-negative torque, vibration and power, and a fixed set of work order statuses. The simulator's fault label is stored for scoring but kept out of every model input, and tests enforce this. Raw and derived data are kept for 14 days, with all-time totals preserved. The site and README label the data as simulated, and model results are versioned in [docs/model-evaluation.json](docs/model-evaluation.json).
-- **Security.** The database password is generated on each machine and never committed. Only the HTTPS proxy is reachable from the internet, behind a firewall. Containers run as a non-root user. The server pulls tested commits itself, so GitHub holds no deploy keys and the server accepts no inbound deploys. The dashboard bundles its font, so visitors' browsers make no third-party requests. Next step: give the dashboard a read-only database user instead of sharing the writers' login.
-- **Efficiency.** The 14-day event count is a running total rather than a count over millions of rows. Indexes match the dashboard's queries, including a partial index on open work orders, and live status cards scan only the newest 30 seconds. Retention deletes in batches of 5,000 rows. Limiting the classifier to one thread cut the analytics service from about half a CPU core to almost nothing. The whole stack, with two weeks of data, uses about 1.3–1.4 GB of memory on a single-core server.
+- **Security.** The database password is generated on each machine and never committed. Only the HTTPS proxy is reachable from the internet, behind a firewall. Containers run as a non-root user. Prefect's API needs a generated credential, and its UI listens only on the server itself. The server pulls tested commits itself, so GitHub holds no deploy keys and the server accepts no inbound deploys. The dashboard bundles its font, so visitors' browsers make no third-party requests. Next step: give the dashboard a read-only database user instead of sharing the writers' login.
+- **Efficiency.** The 14-day event count is a running total rather than a count over millions of rows. Indexes match the dashboard's queries, including a partial index on open work orders, and live status cards scan only the newest 30 seconds. Retention deletes in batches of 5,000 rows. Limiting the classifier to one thread cut the analytics service from about half a CPU core to almost nothing. The whole stack, with two weeks of data, uses about 1.3–1.4 GB of memory on a single-core server; Prefect adds about 350 MB and is capped at 896 MB so it can never starve the pipeline.
 
 ## Tests and demonstration
 
@@ -338,6 +357,7 @@ Server setup is one command ([deploy/vps/setup.sh](deploy/vps/setup.sh)); step-b
 
 ```text
 robotrack/                Generator, Kafka producer, three consumers, analytics and alert logic, retention
+robotrack/flows.py       Prefect flow: nightly model health and data quality (logic in health.py)
 robotrack/models/        Trained fault classifier
 database/init.sql        Typed PostgreSQL schema and indexes
 dashboard/app.py         Streamlit application
@@ -349,7 +369,8 @@ scripts/fault_signatures.py  Fault signatures and feature importance for the eng
 scripts/real_robot_study.py  Offline study on real robot data (voraus-AD)
 scripts/verify_pipeline.py  Checks a running stack end to end
 tests/                   Unit tests
-docker-compose.yml       Apache Kafka (2 topics), PostgreSQL, producer, 3 consumers, retention, dashboard
+docker-compose.yml       Apache Kafka (2 topics), PostgreSQL, producer, 3 consumers, retention, dashboard, Prefect
+requirements-flows.txt   Prefect, installed only in the orchestration image
 deploy/vps/              Public-server setup, HTTPS proxy and automatic deployment
 docs/                    Engineering notes, real robot study, deployment guide and evaluation evidence
 .github/workflows/       Unit and Docker Compose integration tests
@@ -357,4 +378,4 @@ docs/                    Engineering notes, real robot study, deployment guide a
 
 ## Outcome and limitations
 
-RoboTrack demonstrates a full event-driven path from synthetic industrial joint readings to a database-backed monitoring interface, incorporating persisted real-time metrics, sequential anomaly detection, a machine-learning fault classifier and automatically maintained work orders. It runs continuously on a public HTTPS server with bounded storage and automatic deployment of tested commits. It is still a small-scale single-broker system, not a high-availability architecture: one server failure takes the dashboard offline until it restarts. Solid next steps include replaying the real robot data through the live pipeline, evaluating the classifier on fault types it was not trained on, letting technicians close work orders with what they found (which would become new training labels), uptime monitoring and a replicated Kafka cluster.
+RoboTrack demonstrates a full event-driven path from synthetic industrial joint readings to a database-backed monitoring interface, incorporating persisted real-time metrics, sequential anomaly detection, a machine-learning fault classifier and automatically maintained work orders. It runs continuously on a public HTTPS server with bounded storage, automatic deployment of tested commits, and a nightly Prefect flow that scores the live system against ground truth. It is still a small-scale single-broker system, not a high-availability architecture: one server failure takes the dashboard offline until it restarts. Solid next steps include replaying the real robot data through the live pipeline, evaluating the classifier on fault types it was not trained on, letting technicians close work orders with what they found (which would become new training labels), uptime monitoring and a replicated Kafka cluster.

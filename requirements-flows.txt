@@ -1,0 +1,2 @@
+# Orchestration only (Prefect server and the nightly flow); the pipeline services do not need it.
+prefect==3.9.8

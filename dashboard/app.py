@@ -197,6 +197,17 @@ st.markdown(f"""
   transition: border-color .2s;}}
 [class*="st-key-wo_"]:hover .rt-wo {{border-color: #45452A;}}
 .rt-wo.sel {{border-color: rgba(232, 225, 69, .55);}}
+.rt-nightly-wrap {{overflow-x: auto; padding: 0 18px 10px;}}
+.rt-nightly {{width: 100%; border-collapse: collapse; font-size: .84rem; font-variant-numeric: tabular-nums;}}
+.rt-nightly th {{color: {MUTED}; font-weight: 600; font-size: .7rem; text-align: right; padding: 4px 10px 8px;
+  border-bottom: 1px solid {LINE}; white-space: nowrap;}}
+.rt-nightly td {{color: {TEXT}; text-align: right; padding: 8px 10px; border-bottom: 1px solid rgba(255, 255, 255, .04);
+  white-space: nowrap;}}
+.rt-nightly th:first-child, .rt-nightly td:first-child {{text-align: left; padding-left: 0;}}
+.rt-nightly td span {{color: {MUTED}; font-size: .74rem; margin-left: 6px;}}
+.rt-nightly tr:last-child td {{border-bottom: 0;}}
+.rt-nightly, .rt-nightly tr, .rt-nightly th, .rt-nightly td {{border-left: 0; border-right: 0; border-top: 0;
+  background: transparent;}}
 .rt-wo span {{display: block; color: {MUTED}; font-size: .7rem;}}
 .rt-wo b {{color: {TEXT}; font-size: .86rem; font-weight: 650;}}
 .rt-wo .num {{color: {ACCENT}; font-weight: 800; letter-spacing: .02em;}}
@@ -900,6 +911,54 @@ def maintenance():
                 fig.update_yaxes(automargin=True, ticksuffix="  ")
             fig.update_layout(showlegend=False, hovermode="closest", margin=dict(l=8))
             chart(style(fig, height=300), "causes")
+    nightly_checks()
+
+
+CHECK_NAMES = {"completeness": "completeness", "longest_gap": "gaps", "impossible_values": "impossible values",
+               "duplicates": "duplicates", "analytics_coverage": "analytics coverage", "consumer_lag": "consumer lag"}
+
+
+def nightly_checks():
+    """Results of the nightly Prefect flow: the live system scored against the simulator's labels."""
+    try:
+        with connect_db() as db:
+            days = frame(db, """
+                SELECT day, faults, caught, cause_correct, median_seconds_to_work_order AS median_s, false_work_orders
+                FROM model_health_daily WHERE fault = 'all' ORDER BY day DESC LIMIT 7""")
+            checks = frame(db, """
+                SELECT day, check_name, status, detail FROM data_quality_daily
+                WHERE day >= current_date - 8 ORDER BY check_name""")
+    except Exception:
+        return   # tables appear with the nightly flow; until then the rest of the section is unaffected
+    with card("nightly", "Nightly checks, last 7 days", "scored at 00:30 UTC"):
+        if days.empty:
+            st.markdown('<div class="rt-empty">The first nightly report appears after 00:30 UTC.</div>',
+                        unsafe_allow_html=True)
+            return
+        share = lambda n, d: f"{n:,}<span>{n / d:.0%}</span>" if d else "–"
+        rows = []
+        for d in days.itertuples():
+            day_checks = checks[checks.day == d.day]
+            failed = day_checks[day_checks.status == "fail"]
+            warned = day_checks[day_checks.status == "warn"]
+            if day_checks.empty:
+                quality = '<span class="rt-pill idle"><i></i>Not run</span>'
+            else:
+                if len(failed):
+                    kind, text = "bad", f"{len(failed)} failed"
+                elif len(warned):
+                    kind, text = "warn", f"{len(warned)} warning{'s' * (len(warned) > 1)}"
+                else:
+                    kind, text = "good", "All passed"
+                notes = "; ".join(f"{CHECK_NAMES.get(c.check_name, c.check_name)}: {c.detail}"
+                                  for c in day_checks.itertuples() if c.status != "pass")
+                quality = f'<span class="rt-pill {kind}" title="{escape(notes or "every check passed")}"><i></i>{text}</span>'
+            rows.append(f"""<tr><td>{d.day:%b %-d}</td><td>{d.faults:,}</td><td>{share(d.caught, d.faults)}</td>
+<td>{share(d.cause_correct, d.caught)}</td><td>{span(d.median_s) if pd.notna(d.median_s) else "–"}</td>
+<td>{d.false_work_orders:,}</td><td>{quality}</td></tr>""")
+        st.markdown(f"""<div class="rt-nightly-wrap"><table class="rt-nightly">
+<tr><th>Day</th><th>Faults</th><th>Caught</th><th>Right cause</th><th>Median time to work order</th>
+<th>False work orders</th><th>Data checks</th></tr>{"".join(rows)}</table></div>""", unsafe_allow_html=True)
 
 
 def flow_diagram():

@@ -98,3 +98,26 @@ CREATE TABLE IF NOT EXISTS work_orders (
 );
 CREATE INDEX IF NOT EXISTS work_orders_recent ON work_orders (opened_at DESC);
 CREATE INDEX IF NOT EXISTS work_orders_open ON work_orders (status) WHERE status = 'open';
+
+-- Nightly results written by the Prefect flow (robotrack/flows.py, robotrack/health.py).
+-- One row per day and fault type (plus 'all'): the live alert system scored against the simulator's labels.
+CREATE TABLE IF NOT EXISTS model_health_daily (
+    day DATE NOT NULL,
+    fault TEXT NOT NULL,
+    faults INTEGER NOT NULL,
+    caught INTEGER NOT NULL,
+    cause_correct INTEGER NOT NULL,
+    median_seconds_to_work_order DOUBLE PRECISION,
+    false_work_orders INTEGER,
+    computed_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (day, fault)
+);
+CREATE TABLE IF NOT EXISTS data_quality_daily (
+    day DATE NOT NULL,
+    check_name TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pass', 'warn', 'fail')),
+    value DOUBLE PRECISION NOT NULL,
+    detail TEXT NOT NULL,
+    computed_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (day, check_name)
+);
