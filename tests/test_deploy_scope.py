@@ -19,6 +19,7 @@ def scope(*paths):
     (["README.md", "docs/deployment.md", "tests/test_analytics.py"], "none"),
     ([], "none"),
     (["scripts/fault_signatures.py", "docs/fault-signatures.json"], "none"),
+    (["scripts/real_robot_study.py", "docs/real-robot-results.json", "requirements-dev.txt"], "none"),
     (["scripts/evaluate.py", "robotrack/models/fault_classifier.joblib"], "all"),
     (["dashboard/app.py", "README.md"], "dashboard"),
     (["dashboard/robot_view/frontend/dist/index.html", ".streamlit/config.toml"], "dashboard"),
