@@ -66,9 +66,11 @@ def download(path=DATA):
     have = path.stat().st_size if path.exists() else 0
     if have != SIZE:
         req = urllib.request.Request(URL, headers={"Range": f"bytes={have}-"} if have else {})
-        with urllib.request.urlopen(req, timeout=60) as resp, open(path, "ab" if have else "wb") as f:
-            while chunk := resp.read(1 << 22):
-                f.write(chunk)
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            # Append only if the server really resumed (206); otherwise it sent the whole file, so start over
+            with open(path, "ab" if have and resp.status == 206 else "wb") as f:
+                while chunk := resp.read(1 << 22):
+                    f.write(chunk)
     with open(path, "rb") as f:
         head = f.read(4)
         f.seek(-4, 2)

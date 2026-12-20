@@ -6,13 +6,13 @@ Every number below comes from [real-robot-results.json](real-robot-results.json)
 
 ## The data
 
-[voraus-AD](https://github.com/vorausrobotik/voraus-ad-dataset) was published by Brockmann, Rudolph, Rosenhahn and Wandt (IEEE Transactions on Robotics, 2024). A six-axis collaborative robot picks a can from a conveyor and places it at a fixed position. Each sample is one pick-and-place cycle of about 11 seconds, recorded from the robot controller at 100 Hz: commanded and measured position, velocity and torque for every joint, two joint torque sensors, motor currents, voltages and power.
+[voraus-AD](https://github.com/vorausrobotik/voraus-ad-dataset) was published by Brockmann, Rudolph, Rosenhahn and Wandt (IEEE Transactions on Robotics, 2024). A six-axis collaborative robot with a vacuum gripper picks up a can that a conveyor presents at a randomly varying position, and places it at a fixed target. Each sample is one pick-and-place cycle of about 11 seconds. The controller data was recorded at 500 Hz; this study uses the authors' 100 Hz version, which contains commanded and measured position, velocity and torque for every joint, two joint torque sensors, motor currents, voltages and power.
 
 There are 2,122 cycles: 1,367 normal and 755 with one of 12 deliberately caused faults:
 
-| Group | Faults |
+| Kind | Faults |
 |---|---|
-| Axis wear | Extra friction at a joint (foam pressed against it); motor miscommutation (motor commutation deliberately miscalibrated) |
+| Axis wear | Extra friction at a joint (foam strapped around it with a tension belt); motor miscommutation (motor commutation deliberately miscalibrated) |
 | Gripping | Misgrip (gripper switched off); losing the can (gripper opens mid-move); gripping at an invalid position |
 | Process | Extra weight on an axis; collisions with foam, a hanging cable or a carton; varying can weight; a cable tied to the arm; an unstable platform |
 
@@ -98,7 +98,7 @@ The engineering notes argue that a worn drive shows up as more motor effort for 
 | Axis friction | All of the joint's summaries | 66% | 100%, 81%, 0%, 80%, 55%, 100% |
 
 - **Miscommutation confirms the idea.** A miscalibrated motor needs more current for the same torque, so motor effort alone points to the right joint 96% of the time.
-- **Friction shows up differently.** Foam pressed against a joint shows in the joint's other summaries more than in motor effort, so all of them together do better (66%). Joint 3 is never identified.
+- **Friction shows up differently.** Foam strapped around a joint shows in the joint's other summaries more than in motor effort, so all of them together do better (66%). Joint 3 is never identified.
 - **One rule doesn't fit both.** A diagnostic system would first classify the likely cause, as RoboTrack's work orders do, and then use the clue that suits it.
 
 ## Comparison with the paper

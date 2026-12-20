@@ -81,3 +81,39 @@ def test_threshold_comes_from_training_data_only():
     assert thr == thr_again                                             # evaluation data never moves it
     assert (scores_far > thr).all()
     assert (scores_near > thr).mean() < 0.2
+
+
+class FakeResponse:
+    def __init__(self, status, body):
+        self.status, self._body = status, body
+
+    def read(self, n):
+        chunk, self._body = self._body[:n], self._body[n:]
+        return chunk
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+FILE = b"PAR1" + b"x" * 92 + b"PAR1"
+
+
+@pytest.mark.parametrize("status, body", [(206, FILE[40:]), (200, FILE)])
+def test_download_resumes_or_restarts_correctly(tmp_path, monkeypatch, status, body):
+    path = tmp_path / "data.parquet"
+    path.write_bytes(FILE[:40])                                   # an interrupted earlier download
+    monkeypatch.setattr(study, "SIZE", len(FILE))
+    monkeypatch.setattr(study.urllib.request, "urlopen", lambda req, timeout: FakeResponse(status, body))
+    study.download(path)
+    assert path.read_bytes() == FILE
+
+
+def test_download_rejects_a_damaged_file(tmp_path, monkeypatch):
+    path = tmp_path / "data.parquet"
+    path.write_bytes(b"x" * len(FILE))                            # right size, wrong contents
+    monkeypatch.setattr(study, "SIZE", len(FILE))
+    with pytest.raises(SystemExit):
+        study.download(path)
