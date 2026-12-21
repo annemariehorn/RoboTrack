@@ -57,7 +57,9 @@ def sequential_vibration(event, previous=None):
         15.0, max(0.0, previous.anomaly_score + (residual - DRIFT_ALLOWANCE) / RESIDUAL_SCALE)
     )
     baseline = previous.baseline
-    if warm or (score < ALARM_THRESHOLD and abs(residual) < 0.25):
+    # Faults only add vibration, so the baseline always follows readings below the forecast. It refuses only
+    # sudden rises, which could be a fault starting; otherwise it could stay stuck high after a fault ends.
+    if warm or (score < ALARM_THRESHOLD and residual < 0.25):
         baseline += ALPHA * (adjusted - baseline)
     return dict(expected_vibration=expected, residual=residual, anomaly_score=score,
                 anomaly=not warm and score >= ALARM_THRESHOLD,

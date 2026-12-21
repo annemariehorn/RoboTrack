@@ -40,6 +40,17 @@ def test_model_warms_up_and_detects_sustained_deviation():
     assert history[0]["expected_vibration"] == pytest.approx(1)
 
 
+def test_baseline_falls_back_after_a_fault():
+    history = []
+    for _ in range(30):
+        history.insert(0, derive(event(2), history))
+    assert history[0]["expected_vibration"] == pytest.approx(2, abs=0.01)
+    for _ in range(40):  # vibration drops well below the learned level, as when a fault ends
+        history.insert(0, derive(event(1), history))
+    assert history[0]["expected_vibration"] == pytest.approx(1, abs=0.01)
+    assert not history[0]["anomaly"]
+
+
 def test_fault_label_not_used_as_predictor():
     previous = ModelState(0.9, 0.0, 30)
     assert sequential_vibration(event(fault="none"), previous) == sequential_vibration(
