@@ -33,7 +33,7 @@ Median values of the classifier's features during each fault, on held-out data:
 | Torque vs. the joint's learned normal | 0% | 0% | +2% | 0% | **+33%** |
 | Temperature above learned normal (°C) | 0.0 | 0.9 | **4.2** | 1.4 | **4.3** |
 | Heating rate (°C per minute) | 0.0 | 0.9 | **3.7** | 0.7 | **6.4** |
-| Vibration model's CUSUM score (alarm at 8) | 0 | 15 | **0** | 14.3 | 15 |
+| Vibration model's CUSUM score (alarm at 8) | 0 | 15 | **0** | 14.4 | 15 |
 
 Each fault has its own column pattern, which is why they can be told apart:
 
@@ -68,6 +68,16 @@ The torque and temperature baselines keep adapting so that each joint gets its o
 The torque baseline adapts with a time constant of about a minute, while lubrication torque creeps up over two to four minutes. The baseline follows the creep, so the measured torque excess is only +2% even though the real increase reaches about 14%. Heating rate needs no baseline at all, which is why the classifier leans on it for this fault.
 
 On real equipment I would freeze baselines whenever any detector, including the classifier, is suspicious. I would also compare against a fixed reference recorded at commissioning, so that slow degradation over weeks cannot be absorbed into "normal".
+
+## A lesson: a 2-hour test missed a slow build-up
+
+The live site's nightly report showed 92–97% of work orders naming the right cause, with a median of 18–20 seconds to open one. The offline test showed 100% and 8 seconds. The difference was a bug that only builds up over hours, and the test runs were too short to show it.
+
+The vibration model only updated a joint's learned vibration level from readings within 0.25 mm/s of its forecast, so that a fault's extra vibration would not become the new normal. That rule also blocked readings far *below* the forecast. After a fault ended, the learned level could stay above the joint's real vibration and never come back down. On a simulated day (seed 911), 1 of 24 joints was stuck after 2 hours, 6 after 8 hours and 13 after 23 hours. A stuck joint has to climb further before it looks abnormal, so its faults were caught later. Its classifier inputs were also off, which is how overloads came to be diagnosed as lubrication loss.
+
+Faults only add vibration, so the fix is to refuse only readings above the forecast. With it, no joint got stuck over 24 hours. For faults after the first 2 hours of three long runs (seeds 911 and 912 for 24 hours, the live seed 706 for 48 hours), the right cause rose from 92–98% to 99–100% and the median time to a work order fell from 14–20 seconds to 8–16 seconds. False work orders were about the same: 6 before and 7 after, in 96 hours. The standard 2-hour test opened the same work orders as before, with the same causes and timing.
+
+The evaluation now also runs a held-out seed for 24 hours and reports faults after the first 2 hours separately. The live nightly report is what caught this, which is the reason for having one.
 
 ## From diagnosis to action
 

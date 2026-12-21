@@ -58,7 +58,7 @@ def train():
 
 if __name__ == "__main__":
     train()
-    from scripts.evaluate import evaluate
-    result = evaluate()
-    (ROOT / "docs" / "model-evaluation.json").write_text(json.dumps(result, indent=2) + "\n")
+    from scripts.evaluate import report, write_report
+    result = report()
+    write_report(result)
     print(json.dumps({k: v for k, v in result.items() if not isinstance(v, (dict, list))}, indent=2))

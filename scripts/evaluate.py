@@ -6,8 +6,12 @@ Reports three things:
 - the complete alert system (vibration model + classifier) as the maintenance team sees it:
   share of faults that open a work order, time to open it, whether the work order names the
   right cause, and false work orders per day.
+
+The standard test runs five seeds for 2 hours each. A further 24-hour run on its own held-out seed
+checks for problems that only build up over time, reported separately for faults after the first 2 hours.
 """
 import json
+import sys
 from collections import defaultdict
 from pathlib import Path
 from statistics import mean, median
@@ -16,7 +20,12 @@ from robotrack.analytics import CLASSES, CLEAR_AFTER, ML_WARMUP, WARMUP
 from robotrack.maintenance import add_votes, cause
 from robotrack.replay import replay
 
-MODEL_PATH = Path(__file__).resolve().parents[1] / "robotrack" / "models" / "fault_classifier.joblib"
+ROOT = Path(__file__).resolve().parents[1]
+MODEL_PATH = ROOT / "robotrack" / "models" / "fault_classifier.joblib"
+REPORT_PATH = ROOT / "docs" / "model-evaluation.json"
+LONG_RUN_SEED = 916
+LONG_RUN_SECONDS = 24 * 3600
+LATE_AFTER_SECONDS = 2 * 3600
 
 
 def load_model(path=MODEL_PATH):
@@ -24,13 +33,14 @@ def load_model(path=MODEL_PATH):
     return joblib.load(path) if Path(path).exists() else None
 
 
-def evaluate(seeds=(911, 912, 913, 914, 915), duration=2 * 3600, interval=2, model="default"):
+def evaluate(seeds=(911, 912, 913, 914, 915), duration=2 * 3600, interval=2, model="default", late_after=None):
+    """late_after: seconds; if given, also report faults that start after this point of each run."""
     model = load_model() if model == "default" else model
     tp = fp = tn = fn = 0
     errors, normal_errors = [], []
     confusion = {t: {p: 0 for p in CLASSES} for t in CLASSES}
     episodes = []          # one dict per simulated fault
-    false_orders = 0
+    false_orders, late_false_orders = 0, 0
     for seed in seeds:
         open_faults = {}   # key -> episode
         recent = {}        # key -> (episode, index it ended): alerts just after a fault count toward it
@@ -74,6 +84,7 @@ def evaluate(seeds=(911, 912, 913, 914, 915), duration=2 * 3600, interval=2, mod
                 alerts[key] = {"episode": episode, "votes": {}}
                 if episode is None:
                     false_orders += 1
+                    late_false_orders += late_after is not None and index * interval >= late_after
                 elif episode["alert"] is None:
                     episode["alert"] = (index - episode["start"]) * interval
             if key in alerts:
@@ -107,7 +118,16 @@ def evaluate(seeds=(911, 912, 913, 914, 915), duration=2 * 3600, interval=2, mod
         f1.append(2 * p * r / (p + r) if p + r else 0)
     caught = overall["work_order_opened"]
     hours = len(seeds) * duration / 3600
-    return {
+    late = {}
+    if late_after is not None:
+        late_hours = len(seeds) * (duration - late_after) / 3600
+        stats = episode_stats([e for e in episodes if e["start"] * interval >= late_after])
+        late = {"after_first_seconds": late_after, **stats,
+                "diagnosis_accuracy": stats["cause_correct"] / stats["work_order_opened"]
+                if stats["work_order_opened"] else None,
+                "false_work_orders": late_false_orders,
+                "false_work_orders_per_day": late_false_orders / late_hours * 24 if late_hours else None}
+    result = {
         "seeds": list(seeds), "duration_per_seed_seconds": duration,
         "classifier": None if model is None else {k: model[k] for k in ("trained_on", "trained", "sklearn")},
         # Vibration model (CUSUM), reading by reading
@@ -134,7 +154,30 @@ def evaluate(seeds=(911, 912, 913, 914, 915), duration=2 * 3600, interval=2, mod
         "false_work_orders_per_day": false_orders / hours * 24,
         "by_fault_type": by_type,
     }
+    if late:
+        result["later_in_run"] = late
+    return result
+
+
+def report(model="default"):
+    """The standard 10-hour test plus the 24-hour long run, as stored in docs/model-evaluation.json."""
+    model = load_model() if model == "default" else model
+    result = evaluate(model=model)
+    result["long_run"] = evaluate(seeds=(LONG_RUN_SEED,), duration=LONG_RUN_SECONDS, model=model,
+                                  late_after=LATE_AFTER_SECONDS)
+    return result
+
+
+def write_report(result):
+    REPORT_PATH.write_text(json.dumps(result, indent=2) + "\n")
 
 
 if __name__ == "__main__":
-    print(json.dumps(evaluate(), indent=2))
+    # python -m scripts.evaluate          standard test and 24-hour run (about 15 minutes), saved to docs/
+    # python -m scripts.evaluate --quick  standard test only, printed
+    if "--quick" in sys.argv:
+        print(json.dumps(evaluate(), indent=2))
+    else:
+        result = report()
+        write_report(result)
+        print(json.dumps({k: v for k, v in result.items() if not isinstance(v, (dict, list))}, indent=2))

@@ -26,19 +26,19 @@
       "joint_number": 4.0
     },
     "gear_backlash": {
-      "residual_mean": 0.265,
-      "residual_recent": 0.294,
+      "residual_mean": 0.27,
+      "residual_recent": 0.299,
       "residual_slope": 0.003,
       "vibration_cv": 0.315,
       "reversal_excess": 0.984,
-      "torque_ratio": 0.0,
-      "temperature_excess": 1.366,
+      "torque_ratio": -0.0,
+      "temperature_excess": 1.374,
       "temperature_slope": 0.022,
-      "cusum_score": 14.323,
+      "cusum_score": 14.446,
       "joint_number": 3.0
     },
     "lubrication_loss": {
-      "residual_mean": 0.016,
+      "residual_mean": 0.017,
       "residual_recent": 0.017,
       "residual_slope": 0.0,
       "vibration_cv": 0.066,
@@ -50,8 +50,8 @@
       "joint_number": 3.0
     },
     "none": {
-      "residual_mean": -0.0,
-      "residual_recent": -0.001,
+      "residual_mean": 0.0,
+      "residual_recent": 0.0,
       "residual_slope": -0.0,
       "vibration_cv": 0.073,
       "reversal_excess": -0.021,
@@ -77,53 +77,53 @@
   "permutation_importance_f1_macro": [
     {
       "feature": "cusum_score",
-      "drop": 0.2224,
-      "std": 0.0019
+      "drop": 0.2234,
+      "std": 0.0021
     },
     {
       "feature": "torque_ratio",
-      "drop": 0.222,
+      "drop": 0.2217,
       "std": 0.0023
     },
     {
       "feature": "reversal_excess",
-      "drop": 0.2204,
-      "std": 0.0029
+      "drop": 0.2195,
+      "std": 0.0028
     },
     {
       "feature": "temperature_slope",
-      "drop": 0.2124,
-      "std": 0.0007
+      "drop": 0.208,
+      "std": 0.0009
     },
     {
       "feature": "residual_mean",
-      "drop": 0.0898,
+      "drop": 0.091,
       "std": 0.0007
     },
     {
       "feature": "joint_number",
-      "drop": 0.0492,
+      "drop": 0.049,
       "std": 0.001
     },
     {
       "feature": "temperature_excess",
-      "drop": 0.0268,
-      "std": 0.0007
+      "drop": 0.0266,
+      "std": 0.0008
     },
     {
       "feature": "residual_recent",
-      "drop": 0.0128,
-      "std": 0.0007
+      "drop": 0.0126,
+      "std": 0.0008
     },
     {
       "feature": "vibration_cv",
-      "drop": 0.0119,
-      "std": 0.0007
+      "drop": 0.0075,
+      "std": 0.0005
     },
     {
       "feature": "residual_slope",
-      "drop": 0.0018,
-      "std": 0.0003
+      "drop": 0.001,
+      "std": 0.0004
     }
   ]
 }

@@ -263,7 +263,7 @@ The vibration model answers "is something wrong?" but not "what?", and it cannot
 
 ### Evaluation
 
-`python -m scripts.evaluate` replays 10 simulated hours on five seeds (911–915) that were used for neither training nor tuning, through exactly the code the live consumers run. Results are stored in [docs/model-evaluation.json](docs/model-evaluation.json).
+`python -m scripts.evaluate` replays 10 simulated hours on five seeds (911–915) that were used for neither training nor tuning, through exactly the code the live consumers run. It then runs a sixth held-out seed (916) for 24 hours, to catch problems that only build up over time. Both take about 15 minutes, and the results are stored in [docs/model-evaluation.json](docs/model-evaluation.json).
 
 **The alert system as the maintenance team sees it** (vibration model + classifier → work orders):
 
@@ -277,15 +277,24 @@ The vibration model answers "is something wrong?" but not "what?", and it cannot
 
 False work orders (opened when no fault was present): 2 in 10 hours, about 5 a day, against roughly 300 real faults a day at this simulation's accelerated rate.
 
+**Over a full day** (seed 916, 24 hours):
+
+| | Faults | Work order opened | Cause correct | Median time to work order | False work orders |
+|---|---:|---:|---:|---:|---:|
+| Whole run | 264 | 262 | 261 | 12 s | 5 |
+| After the first 2 hours | 238 | 236 | 235 | 10 s | 5 |
+
+The 24-hour run was added after the live nightly report showed lower accuracy than the 2-hour test. The cause was a bug that only built up over hours; [docs/engineering-notes.md](docs/engineering-notes.md) describes it and the fix.
+
 **Reading by reading:**
 
 | Metric | Result |
 |---|---:|
 | Classifier accuracy (5 classes) | 99.3% |
-| Classifier macro F1 | 0.887 |
-| Vibration model precision / recall | 93.0% / 56.1% |
+| Classifier macro F1 | 0.886 |
+| Vibration model precision / recall | 93.0% / 57.4% |
 | Vibration model false-positive rate | 0.08% |
-| Forecast MAE (normal readings) | 0.073 mm/s |
+| Forecast MAE (normal readings) | 0.054 mm/s |
 
 The vibration model's reading-level recall is low by design now: it never fires on lubrication loss, and on gradual faults it fires only once vibration has clearly drifted. Per-reading classifier errors are mostly the first and last seconds of a fault, when its signature is still weak; votes over an alert's whole life smooth these out, which is why every work order's cause was right.
 
