@@ -22,6 +22,7 @@ def scope(*paths):
     (["scripts/real_robot_study.py", "docs/real-robot-results.json", "requirements-dev.txt"], "none"),
     (["scripts/evaluate.py", "robotrack/models/fault_classifier.joblib"], "all"),
     (["dashboard/app.py", "README.md"], "dashboard"),
+    (["docs/model-evaluation.json", "docs/engineering-notes.md"], "dashboard"),
     (["dashboard/robot_view/frontend/dist/index.html", ".streamlit/config.toml"], "dashboard"),
     (["dashboard/app.py", "robotrack/retention.py"], "all"),
     (["docker-compose.yml"], "all"),

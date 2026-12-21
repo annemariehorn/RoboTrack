@@ -99,7 +99,9 @@ def test_no_alerts_while_classifier_warms_up():
 
 
 def test_held_out_simulation():
-    result = evaluate(seeds=(908,), duration=1800)
+    result = evaluate(seeds=(908,), duration=1800, late_after=900)
+    later = result["later_in_run"]
+    assert later["episodes"] <= result["fault_episodes"] and later["false_work_orders"] <= result["false_work_orders"]
     assert result["fault_episodes"] >= 3
     assert result["work_order_recall"] >= 0.9
     assert result["diagnosis_accuracy"] >= 0.9

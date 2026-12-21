@@ -152,7 +152,7 @@ st.markdown(f"""
   margin: 12px 0 14px;}}
 .rt-lede {{color: #A3A39B; font-size: 1rem; line-height: 1.55; margin: 0 0 22px; max-width: 560px;}}
 .rt-stats {{display: flex; gap: 30px;}}
-.rt-stats b {{display: block; color: {TEXT}; font-size: 1.38rem; font-weight: 750;}}
+.rt-stats b {{display: block; color: {TEXT}; font-size: 1.38rem; font-weight: 750; white-space: nowrap;}}
 .rt-stats span {{color: #8A8A82; font-size: .78rem;}}
 .rt-note {{color: {FAINT}; font-size: .72rem; margin-top: 8px;}}
 .rt-demo {{position: absolute; right: 20px; top: 18px; color: {GOOD}; border: 1px solid rgba(91, 214, 125, .35);
@@ -401,12 +401,14 @@ def selected(key, default):
 
 
 def hero_stats():
-    """Headline numbers from the held-out evaluation (docs/model-evaluation.json)."""
+    """Headline numbers from the 24-hour held-out run (long_run in docs/model-evaluation.json)."""
     try:
         r = json.loads((Path(__file__).resolve().parents[1] / "docs" / "model-evaluation.json").read_text())
+        r = r["long_run"]
+        accuracy = f"{r['diagnosis_accuracy']:.1%}".replace(".0%", "%")  # 99.6%, not a rounded-up 100%
         stats = [(f"{r['episodes_with_work_order']} / {r['fault_episodes']}", "faults caught"),
                  (f"{r['median_seconds_to_work_order']:.0f} s", "median time to a work order"),
-                 (f"{r['diagnosis_accuracy']:.0%}", "diagnosed correctly")]
+                 (accuracy, "diagnosed correctly")]
     except (OSError, KeyError, TypeError, ValueError):
         return ""
     return "".join(f"<div><b>{v}</b><span>{t}</span></div>" for v, t in stats)
@@ -425,7 +427,7 @@ def hero(callout=""):
     wear, it opens a work order naming the robot, the joint and the likely cause, so the repair goes on the
     maintenance schedule instead of interrupting a shift.</p>
     <div class="rt-stats">{HERO_STATS}</div>
-    <div class="rt-note">Simulation testing: 10 hours of held-out runs of a modeled four-robot cell.</div>
+    <div class="rt-note">Simulation testing: a 24-hour held-out run of a modeled four-robot cell.</div>
   </div>
   <span class="rt-demo">● Live demo · simulated fleet</span>
   {callout}
