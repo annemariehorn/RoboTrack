@@ -43,3 +43,10 @@ def test_dashboard_down():
 
 def test_everything_down_lists_both():
     assert len(problems("https://x", site(health=URLError("refused"), dashboard=URLError("refused")), NOW)) == 2
+
+
+def test_stale_status_alone_is_not_an_outage():
+    """The API says "stale" after 15 s; a deploy's short pause shouldn't page anyone."""
+    latest = (NOW - timedelta(seconds=45)).isoformat()
+    health = (200, json.dumps({"status": "stale", "latest_reading": latest}))
+    assert problems("https://x", site(health=health), NOW) == []

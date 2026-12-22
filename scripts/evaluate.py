@@ -12,11 +12,10 @@ checks for problems that only build up over time, reported separately for faults
 """
 import json
 import sys
-from collections import defaultdict
 from pathlib import Path
 from statistics import mean, median
 
-from robotrack.analytics import CLASSES, CLEAR_AFTER, ML_WARMUP, WARMUP
+from robotrack.analytics import CLASSES, CLEAR_AFTER, WARMUP
 from robotrack.maintenance import add_votes, cause
 from robotrack.replay import replay
 

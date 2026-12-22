@@ -44,7 +44,7 @@ main() {
     ufw --force enable > /dev/null
   fi
 
-  if ! swapon --show | grep -q .; then
+  if [ -z "$(swapon --show)" ]; then
     echo "==> Adding 2 GB swap"
     fallocate -l 2G /swapfile
     chmod 600 /swapfile

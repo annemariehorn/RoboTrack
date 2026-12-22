@@ -10,7 +10,7 @@ import os
 import threading
 import time
 from collections import defaultdict
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Path, Query, Request
@@ -219,9 +219,14 @@ class RealRobot(BaseModel):
     cycles: list[RealCycle] = Field(description="The 40 newest cycles, oldest first")
 
 
+STALE_AFTER = 15   # seconds without a new reading; the dashboard's status chip uses the same limit
+
+
 class Health(BaseModel):
-    status: Literal["ok", "waiting"]
+    status: Literal["ok", "stale", "waiting"] = Field(
+        description=f"ok: a new reading within {STALE_AFTER} s; stale: none since then; waiting: no data yet")
     latest_reading: datetime | None
+    seconds_since_reading: float | None
 
 
 app = FastAPI(
@@ -334,4 +339,8 @@ def real_robot():
 @app.get("/api/health", response_model=Health, summary="Whether live data is flowing")
 def health():
     latest = cached("health", readmodel.health)["latest_reading"]
-    return {"status": "ok" if latest else "waiting", "latest_reading": latest}
+    if latest is None:
+        return {"status": "waiting", "latest_reading": None, "seconds_since_reading": None}
+    age = max(0.0, (datetime.now(timezone.utc) - latest).total_seconds())
+    return {"status": "ok" if age <= STALE_AFTER else "stale", "latest_reading": latest,
+            "seconds_since_reading": round(age, 1)}

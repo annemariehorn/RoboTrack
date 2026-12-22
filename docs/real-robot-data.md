@@ -1,6 +1,6 @@
 # Real robot data: voraus-AD
 
-Every other result in this repository comes from RoboTrack's own simulator, where the faults were designed to be told apart. This offline study tests the same approach on a real robot arm: summarise each work cycle with physical quantities, learn what normal looks like, and flag what doesn't fit. Nothing here runs on the live dashboard.
+Every other result in this repository comes from RoboTrack's own simulator, where the faults were designed to be told apart. This offline study tests the same approach on a real robot arm: summarise each work cycle with physical quantities, learn what normal looks like, and flag what doesn't fit. The study itself runs offline. Its main detector also scores a live replay of the held-out cycles on the dashboard's Real robot panel ([README](../README.md#real-robot-data)).
 
 Every number below comes from [real-robot-results.json](real-robot-results.json), produced by `python -m scripts.real_robot_study`.
 

@@ -5,9 +5,9 @@ a simulated fault counts as caught if a work order opens on that joint while the
 within CLEAR_AFTER readings after it ends; any other work order is a false work order. The simulator's
 fault label is used only here, never as model input.
 
-Data quality checks completeness, gaps, impossible values, duplicates and analytics coverage for the
-day, plus consumer lag at the time of the run. Results go to model_health_daily and data_quality_daily;
-both are upserts, so re-running a day is safe. Prefect orchestration lives in robotrack/flows.py.
+Data quality checks completeness, gaps, impossible values, duplicates, analytics coverage and messages
+set aside as dead letters for the day, plus consumer lag at the time of the run. Results go to
+model_health_daily and data_quality_daily; both are upserts, so re-running a day is safe. Prefect orchestration lives in robotrack/flows.py.
 """
 import os
 from datetime import date, datetime, time, timedelta, timezone

@@ -101,3 +101,13 @@ def test_real_robot_shape(client, monkeypatch):
                         lambda db: {"faults": 10, "caught": 7, "normal": 4, "false_alarms": 0, "cycles": [cycle]})
     body = client.get("/api/real-robot").json()
     assert body["caught"] == 7 and body["cycles"][0]["label"] == "Collision: cable"
+
+
+@pytest.mark.parametrize("age, status", [(3, "ok"), (90, "stale"), (None, "waiting")])
+def test_health_reports_stale_data(client, monkeypatch, age, status):
+    from datetime import timedelta
+    latest = None if age is None else datetime.now(timezone.utc) - timedelta(seconds=age)
+    monkeypatch.setattr(api.readmodel, "health", lambda db: {"latest_reading": latest})
+    body = client.get("/api/health").json()
+    assert body["status"] == status
+    assert body["seconds_since_reading"] == (None if age is None else pytest.approx(age, abs=2))

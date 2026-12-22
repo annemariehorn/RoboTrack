@@ -11,7 +11,7 @@
 
 **Problem.** Industrial robot joints usually show wear before they fail, but "normal" vibration shifts with speed and load, so fixed alarm limits either miss early wear or raise false alarms.
 
-**What RoboTrack does.** It monitors 24 joints on four simulated six-axis robots, reading each one every two seconds. The readings stream through Apache Kafka to independent services. One stores them. Another scores them with two detectors: a load-adjusted vibration forecast with a cumulative score, and a machine-learning classifier that recognises four fault types. A third opens maintenance work orders naming the likely cause and the action to take. A public read-only API and a live dashboard show the fleet, the work orders and any joint in detail.
+**What RoboTrack does.** It monitors 24 joints on four simulated six-axis robots, reading each one every two seconds. The readings stream through Apache Kafka to independent services. One stores them. Another scores them with two detectors: a load-adjusted vibration forecast with a cumulative score, and a machine-learning classifier that recognises four fault types. A third opens maintenance work orders naming the likely cause and the action to take. Recorded data from a real robot arm also streams through the pipeline as a fifth, clearly labelled robot. A public read-only API and a live dashboard show the fleet, the work orders and any joint in detail.
 
 **Results.** On a 24-hour held-out simulation, 262 of 264 faults opened a work order, 261 of them with the right cause, a median of 12 seconds after the fault began, with 5 false work orders a day. The live system matched this on its first full day after a fix found by its own nightly checks: 270 of 272 faults caught, all with the right cause, 12 seconds median. In an [offline study on real robot data](docs/real-robot-data.md) (voraus-AD), the same approach, re-baselined with confirmed-normal cycles, caught 69% of faulty cycles at a 2.4% false-alarm rate (AUROC 0.957).
 
@@ -148,7 +148,7 @@ Each event is stored in its own typed column in `robot_telemetry`. The database 
 
 ### Database schema
 
-Key columns of the four tables (the full definitions, constraints and indexes are in [database/init.sql](database/init.sql)):
+Key columns of the four core tables. The nightly-report, real-robot and dead-letter tables, and every definition, constraint and index, are in [database/init.sql](database/init.sql).
 
 ```mermaid
 erDiagram
@@ -208,7 +208,7 @@ The relationships are logical rather than enforced with foreign keys. Each consu
 
 ## Reliability and stream processing
 
-The producer enables idempotent Kafka delivery and checks acknowledgements. Both consumer groups disable automatic offset commits. Each consumer commits its database transaction before acknowledging the Kafka record. Database primary keys make replayed event IDs safe to insert twice. This is at-least-once delivery with idempotent writes, not a claim of end-to-end exactly-once transport.
+The producer enables idempotent Kafka delivery and checks acknowledgements. Every consumer group disables automatic offset commits. Each consumer commits its database transaction before acknowledging the Kafka record. Database primary keys make replayed event IDs safe to insert twice. This is at-least-once delivery with idempotent writes, not a claim of end-to-end exactly-once transport.
 
 A message that can never be processed doesn't stop the stream. If it isn't valid JSON, is missing a field, has the wrong key or holds a value the database rejects, the consumer copies it to the `robot-dead-letters` topic, records it in `dead_letters` and moves on. The dashboard, `/api/pipeline` and the nightly data check all report how many were set aside. Outages are different: if PostgreSQL or Kafka is unreachable, the consumer stops and retries the same message after it restarts. If one consumer sets aside 20 messages within 10 minutes, the code is more likely at fault than the data, so it stops instead of setting aside the rest ([robotrack/consumer.py](robotrack/consumer.py)).
 
@@ -218,7 +218,6 @@ The analytics consumer retrieves up to 19 earlier measurements for the same run,
 - 20-sample rolling torque mean
 - 20-sample rolling RMS of reported vibration magnitudes
 - Conditional vibration forecast, residual, cumulative anomaly score and alert flag
-
 - Window features and the fault classifier's prediction (likely fault, confidence, smoothed fault probability)
 - Alert state: an alert opens when either detector fires and clears after 40 seconds of normal readings
 
@@ -236,9 +235,12 @@ The Streamlit application reads everything through the [API](#read-only-api) and
 - A **live robot view**: the selected arm drawn in 2D and posed from its latest joint angles, with each joint ringed by its status (green, amber when either detector is past half its alert level, pulsing red while an alert is open) and the classifier's likely cause for the selected joint. Clicking a joint selects it for the charts. It is a custom Streamlit component written in TypeScript ([dashboard/robot_view](dashboard/robot_view)), animating between readings in the browser.
 - A **Maintenance** section: open work orders, work orders in the last 24 hours, diagnosis accuracy against the simulator's ground truth, median time open, the latest work orders (each with cause, confidence, severity, recommended action and whether the diagnosis was right; click one to inspect that joint), and a chart of causes over the last 7 days.
 - Pill selectors for robot, joint and time window.
+- A section bar that stays at the top while scrolling, with links to each part of the page.
 - Seven detail charts: motor temperature with rolling mean, joint position, torque by joint, vibration (10-second means) with rolling RMS, predicted versus observed vibration, the cumulative anomaly score against its alert threshold, and the classifier's fault probability against its alert level.
 - Expandable tables of the latest persisted derived results and raw readings.
-- An animated pipeline diagram with live throughput and how long a reading takes to reach the raw and derived tables.
+- A **Nightly checks** panel: the last seven nightly reports, with faults caught, right cause, median time to a work order, false work orders and the day's data checks.
+- A **Real robot** panel: the [live replay](#real-robot-data) of recorded cycles from a real robot arm, each scored against the alarm threshold.
+- An animated pipeline diagram with live throughput, how long a reading takes to reach the raw and derived tables, and how many messages were set aside in the last 24 hours.
 - Explicit stale-data and data-unavailable states rather than invented readings.
 
 The interface font is [Manrope](https://github.com/sharanda/manrope) (SIL Open Font License, see `dashboard/assets/`), bundled so visitors' browsers make no third-party requests.
@@ -257,9 +259,9 @@ All the dashboard's data comes from a small [FastAPI](https://fastapi.tiangolo.c
 | `GET /api/robots/{robot_id}?joint=J2&minutes=5` | One joint's readings and model results over the last 1–30 minutes, and every joint's latest state |
 | `GET /api/work-orders` | The 30 newest work orders, 7-day totals and causes |
 | `GET /api/nightly-checks` | The last 7 nightly model-health and data-quality reports |
-| `GET /api/pipeline` | Throughput and how long a reading takes to reach each table |
+| `GET /api/pipeline` | Throughput, how long a reading takes to reach each table, and messages set aside in the last 24 hours |
 | `GET /api/real-robot` | The real-robot replay: its newest 40 cycles and how the detector did over the last 24 hours |
-| `GET /api/health` | Whether live data is flowing |
+| `GET /api/health` | Whether live data is flowing: `ok`, `stale` (no new reading for 15 seconds) or `waiting` (no data yet) |
 
 ```bash
 curl -s "https://robotrack.annemariehorn.com/api/robots/ROBOT-04?joint=J3&minutes=2"
@@ -370,7 +372,7 @@ Prefect's server stores its own state in SQLite on a volume and requires the cre
 
 How the project handles the concerns behind most data engineering decisions, with where each one shows up in the code.
 
-- **Modularity.** Every service does one job: produce, store, analyse, raise work orders, prune or display. All three consumers share one consume loop ([robotrack/consumer.py](robotrack/consumer.py)) and differ only in the handler they pass in. The dashboard reads only through the API, which holds every read query in one module ([robotrack/readmodel.py](robotrack/readmodel.py)), and neither touches Kafka.
+- **Modularity.** Every service does one job: produce, store, analyse, raise work orders, prune or display. All four consumers share one consume loop ([robotrack/consumer.py](robotrack/consumer.py)), including its dead-letter handling, and differ only in the handler they pass in. The dashboard reads only through the API, which holds every read query in one module ([robotrack/readmodel.py](robotrack/readmodel.py)), and neither touches Kafka.
 - **Reusability.** The feature code in [robotrack/analytics.py](robotrack/analytics.py) is the same function live, in training and in evaluation ([robotrack/replay.py](robotrack/replay.py)), so the classifier is never scored on features computed differently from the ones it was trained on. One `docker-compose.yml` runs locally, in CI and on the public server; the server adds only an HTTPS overlay.
 - **Scalability.** A [scale test](docs/scale-test.md) on a 4-core runner kept up with 50 robots (150 readings per second, 12× today's load). At 100 robots one analytics consumer falls behind, because it scores and commits each reading one at a time; running four copies caught up. The live server has a single core, so there the whole machine would run out of CPU first, at an estimated 20 to 25 robots. Telemetry and alerts are keyed by `robot_id` across four partitions, so each consumer group can run up to four copies in parallel while every joint's readings stay in order. Adding the maintenance service later needed no change to the Kafka producer or the storage consumer, because each service reads under its own consumer group. The API shares each answer for a second, so more visitors don't mean more database queries. The limit: one Kafka broker and one PostgreSQL server, so growing much further would need more partitions and a replicated cluster.
 - **Reliability.** Delivery is at-least-once with idempotent writes ([see above](#reliability-and-stream-processing)), and work order IDs are deterministic, so a replayed message never duplicates anything. A malformed message is set aside on a dead-letter topic instead of stopping its partition. Schema upgrades are idempotent and run under a database lock, so services starting together cannot collide ([robotrack/schema.py](robotrack/schema.py)). Containers restart on failure and wait for Kafka and PostgreSQL health checks. CI runs the whole stack on x86 and ARM before anything deploys.
@@ -387,7 +389,7 @@ python -m pytest -q
 python -m scripts.evaluate
 ```
 
-The tests cover schema/identity, physics-inspired power consistency, simulated stream duration, random fault scheduling, rolling results, warm-up, sustained drift detection, the vibration baseline recovering after a fault, torque and temperature baselines holding while a motor heats up, exclusion of ground-truth labels from forecasts and classifier features, the alert state machine, work-order rules including redelivered messages, the saved model, a held-out simulation, the API (validation, read-only methods, shared answers, rate limits and response shapes), the real-robot replay (only held-out cycles are replayed, live scores match the offline study exactly, labels never reach the detector), and setting aside malformed messages while outages still stop the consumer, and which services a deploy restarts. GitHub Actions additionally runs a real Docker Compose integration test and checks that both tables and joined event counts grow for at least five minutes.
+The tests cover schema/identity, physics-inspired power consistency, simulated stream duration, random fault scheduling, rolling results, warm-up, sustained drift detection, the vibration baseline recovering after a fault, torque and temperature baselines holding while a motor heats up, exclusion of ground-truth labels from forecasts and classifier features, the alert state machine, work-order rules including redelivered messages, the saved model, a held-out simulation, the API (validation, read-only methods, shared answers, rate limits and response shapes), the real-robot replay (only held-out cycles are replayed, live scores match the offline study exactly, labels never reach the detector), setting aside malformed messages while outages still stop the consumer, the uptime check, and which services a deploy restarts. GitHub Actions additionally runs a real Docker Compose integration test and checks that both tables and joined event counts grow for at least five minutes.
 
 ### Recorded end-to-end run (December 5, 2026)
 
@@ -424,6 +426,8 @@ scripts/evaluate.py      Reproducible evaluation on held-out seeds
 scripts/fault_signatures.py  Fault signatures and feature importance for the engineering notes
 scripts/real_robot_study.py  Offline study on real robot data (voraus-AD)
 scripts/verify_pipeline.py  Checks a running stack end to end
+scripts/scale_test.py    Steps the simulated fleet up to find where the pipeline falls behind
+scripts/uptime_check.py  Checks the live site from outside (run by the uptime workflow)
 tests/                   Unit tests
 docker-compose.yml       Apache Kafka (4 topics), PostgreSQL, producers, consumers, retention, API, dashboard, Prefect
 requirements-flows.txt   Prefect, installed only in the orchestration image
@@ -442,5 +446,4 @@ RoboTrack demonstrates a full event-driven path from synthetic industrial joint 
 - **Learn from technicians.** Let whoever closes a work order record what they found, so labels come from real repairs rather than from the simulator.
 - **Score readings in batches.** The [scale test](docs/scale-test.md) found that one analytics consumer falls behind between 50 and 100 robots, because it scores and commits each reading on its own.
 - **A fixed reference for each joint.** The baselines adapt so that each joint has its own normal. Comparing against a reference recorded at commissioning as well would catch wear too slow for any adaptive check.
-- **More real data.** Replay a second real dataset with different failures, such as UR3 CobotOps (protective stops and grip losses on a collaborative arm).
 - **High availability.** A replicated Kafka cluster and a standby database, so that one server failure doesn't take the site down.

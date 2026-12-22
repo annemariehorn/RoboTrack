@@ -32,7 +32,8 @@ def problems(base, get=fetch, now=None):
         status, body = get(f"{base}/api/health")
         health = json.loads(body)
         latest = health.get("latest_reading")
-        if status != 200 or health.get("status") != "ok" or not latest:
+        # "stale" is reported after 15 s; a deploy pauses readings for about 40 s, so judge by age here.
+        if status != 200 or health.get("status") not in ("ok", "stale") or not latest:
             found.append(f"API health is {health.get('status')!r} (HTTP {status})")
         else:
             age = ((now or datetime.now(timezone.utc)) - datetime.fromisoformat(latest.replace("Z", "+00:00")))
