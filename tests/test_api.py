@@ -89,5 +89,15 @@ def test_visitors_are_rate_limited_but_the_dashboard_is_not(client, monkeypatch)
 def test_docs_list_every_endpoint(client):
     paths = set(client.get("/api/openapi.json").json()["paths"])
     assert paths == {"/api/fleet", "/api/robots/{robot_id}", "/api/work-orders", "/api/nightly-checks",
-                     "/api/pipeline", "/api/health"}
+                     "/api/pipeline", "/api/real-robot", "/api/health"}
     assert client.get("/api/docs").status_code == 200
+
+
+def test_real_robot_shape(client, monkeypatch):
+    cycle = {"seq": 3, "sample": 617, "session": "fault run", "label": "Collision: cable", "anomaly": True,
+             "duration_s": 11.2, "score": 140.0, "threshold": 92.0, "flagged": True,
+             "top_summary": "J3 unexplained torque", "top_deviation": 8.1, "processed_at": NOW}
+    monkeypatch.setattr(api.readmodel, "real_robot",
+                        lambda db: {"faults": 10, "caught": 7, "normal": 4, "false_alarms": 0, "cycles": [cycle]})
+    body = client.get("/api/real-robot").json()
+    assert body["caught"] == 7 and body["cycles"][0]["label"] == "Collision: cable"

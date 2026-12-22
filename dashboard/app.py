@@ -10,6 +10,7 @@ import os
 from datetime import datetime, timezone
 from html import escape
 
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import requests
@@ -229,6 +230,19 @@ st.markdown(f"""
 .rt-empty {{color: {MUTED}; font-size: .88rem; padding: 18px; border: 1px dashed {LINE}; border-radius: 14px;
   text-align: center;}}
 
+/* Real robot replay */
+.st-key-panel_real {{background: {PANEL}; border: 1px solid {LINE}; border-radius: 22px; padding: 22px 24px 24px;
+  margin-bottom: 18px;}}
+.rt-real-head {{display: flex; align-items: center; gap: 12px; flex-wrap: wrap;}}
+.rt-real-now {{background: {CARD}; border: 1px solid {LINE}; border-radius: 18px; padding: 16px 18px; height: 100%;}}
+.rt-real-now small {{display: block; color: {MUTED}; font-size: .74rem; margin-bottom: 6px;}}
+.rt-real-now .what {{display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px;}}
+.rt-real-now .what b {{font-size: 1.25rem; font-weight: 700; color: {TEXT};}}
+.rt-real-now .rt-row b {{font-variant-numeric: tabular-nums;}}
+.st-key-real_kpis [data-testid="stMetricDelta"] svg {{display: none;}}   /* counts, not trends: no arrow */
+.rt-source {{color: {FAINT}; font-size: .72rem; margin-top: 10px;}}
+.rt-source a {{color: {MUTED} !important;}}
+
 /* Pipeline diagram */
 .st-key-panel_pipe {{background: {PANEL}; border: 1px solid {LINE}; border-radius: 22px; padding: 22px 24px 24px;
   margin-bottom: 18px;}}
@@ -329,6 +343,7 @@ def section_bar():
   <a href="#fleet" target="_self">{fleet}Fleet</a>
   <a href="#maintenance" target="_self">Maintenance{badge}</a>
   <a href="#detail" target="_self">Robot detail<span>{robot.replace("ROBOT-", "R-")} · {joint}</span></a>
+  <a href="#real" target="_self">Real robot</a>
   <a href="#pipeline" target="_self">Data pipeline</a>
   <a class="top" href="#top" target="_self">↑ Top</a>
 </nav>""", unsafe_allow_html=True)
@@ -842,6 +857,67 @@ def maintenance():
     nightly_checks()
 
 
+OUTCOMES = {  # (fault?, flagged?) -> how the detector did on that cycle
+    (True, True): ("Caught", "good", ACCENT), (True, False): ("Missed", "bad", BAD),
+    (False, True): ("False alarm", "bad", "rgba(255,107,94,0.45)"), (False, False): ("Correctly normal", "idle", "rgba(255,255,255,0.22)"),
+}
+
+
+@st.fragment(run_every=2)
+def real_robot():
+    """Real recorded cycles from voraus-AD, replayed through Kafka and scored live by the study's detector."""
+    try:
+        data = api("/api/real-robot")
+    except Exception:
+        st.markdown('<div class="rt-empty">Real robot data is unavailable right now.</div>', unsafe_allow_html=True)
+        return
+    cycles = frame(data["cycles"], times=("processed_at",))
+    if cycles.empty:
+        st.markdown('<div class="rt-empty">Preparing the real robot data. The first cycles appear a few minutes after '
+                    'the pipeline starts.</div>', unsafe_allow_html=True)
+        return
+    now = cycles.iloc[-1]
+    outcome, kind, _ = OUTCOMES[(bool(now.anomaly), bool(now.flagged))]
+    left, right = st.columns([5, 7], gap="medium")
+    with left:
+        st.markdown(f"""<div class="rt-real-now">
+  <small>Latest cycle · voraus-AD #{now["sample"]} · {escape(now.session)}</small>
+  <div class="what"><b>{escape(now.label)}</b><span class="rt-pill {kind}"><i></i>{outcome}</span></div>
+  <div class="rt-row"><span>Anomaly score</span><b>{now.score:,.0f} / {now.threshold:,.0f}</b></div>
+  <div class="rt-row"><span>Furthest from normal</span><b>{escape(now.top_summary)} ({now.top_deviation:+.1f}σ)</b></div>
+  <div class="rt-row"><span>Cycle length</span><b>{now.duration_s:.1f} s</b></div>
+</div>""", unsafe_allow_html=True)
+        a, b = st.container(key="real_kpis").columns(2)
+        a.metric(":material/target: Faults caught, 24 h",
+                 f"{data['caught'] / data['faults']:.0%}" if data["faults"] else "–",
+                 delta=f"{data['caught']:,} of {data['faults']:,}", delta_color="off",
+                 help="Recorded faulty cycles whose score passed the alarm threshold.")
+        b.metric(":material/notifications_off: False alarms, 24 h",
+                 f"{data['false_alarms'] / data['normal']:.1%}" if data["normal"] else "–",
+                 delta=f"{data['false_alarms']:,} of {data['normal']:,}", delta_color="off",
+                 help="Recorded normal cycles whose score passed the alarm threshold.")
+    with right:
+        with card("realscores", "Anomaly score per cycle", "last 40 cycles · dashed line: alarm threshold"):
+            fig = go.Figure()
+            for (fault, flagged), (name, _, color) in OUTCOMES.items():
+                part = cycles[(cycles.anomaly == fault) & (cycles.flagged == flagged)]
+                if not part.empty:
+                    fig.add_bar(x=part.seq, y=part.score, name=name, width=0.72, marker=dict(color=color, cornerradius=3),
+                                customdata=part.label, hovertemplate="%{customdata}<br>score %{y:,.0f}<extra></extra>")
+            fig.add_hline(y=float(now.threshold), line_dash="dash", line_color="rgba(255,255,255,0.45)")
+            fig.update_layout(barmode="overlay", hovermode="closest")
+            fig.update_xaxes(showticklabels=False)
+            low, high = min(cycles.score.min(), now.threshold), max(cycles.score.max(), now.threshold)
+            fig.update_yaxes(type="log", range=[np.log10(low) - 0.15, np.log10(high) + 0.15], dtick=1,
+                             tickformat=",.0f")
+            chart(style(fig, "Score (log)", height=290), "realscores")
+    st.markdown('<div class="rt-source">Recorded on a real six-axis robot arm doing pick-and-place: '
+                '<a href="https://github.com/vorausrobotik/voraus-ad-dataset" target="_blank" rel="noopener">voraus-AD</a> '
+                '(Brockmann et al., 2024), CC BY-NC-SA 4.0. Held-out cycles replayed at their recorded pace; '
+                '<a href="https://github.com/annemariehorn/RoboTrack/blob/main/docs/real-robot-data.md" target="_blank" '
+                'rel="noopener">how the detector works</a>.</div>', unsafe_allow_html=True)
+
+
 CHECK_NAMES = {"completeness": "completeness", "longest_gap": "gaps", "impossible_values": "impossible values",
                "duplicates": "duplicates", "analytics_coverage": "analytics coverage", "consumer_lag": "consumer lag"}
 
@@ -969,6 +1045,11 @@ with st.container(key="panel_viz"):
         f2.segmented_control("Joint", list(JOINTS), key="f_joint")
         f3.segmented_control("Window", [2, 5, 10, 30], key="f_minutes", format_func=lambda m: f"{m}m")
     visuals(selected("f_robot", "ROBOT-03"), selected("f_joint", "J2"), selected("f_minutes", 5))
+
+with st.container(key="panel_real"):
+    st.markdown('<span id="real" class="rt-anchor"></span><div class="rt-real-head"><p class="rt-panel-title">Real robot'
+                '</p><span class="rt-pill idle"><i></i>Recorded data</span></div>', unsafe_allow_html=True)
+    real_robot()
 
 with st.container(key="panel_pipe"):
     st.markdown('<span id="pipeline" class="rt-anchor"></span><p class="rt-panel-title">How the data moves</p>',

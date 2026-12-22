@@ -194,6 +194,29 @@ class Pipeline(BaseModel):
     seconds_to_derived_table: float | None
 
 
+class RealCycle(BaseModel):
+    seq: int = Field(description="Position in this replay")
+    sample: int = Field(description="The cycle's id in voraus-AD")
+    session: str
+    label: str = Field(description="What actually happened in the recording: Normal or the fault; never a model input")
+    anomaly: bool
+    duration_s: float
+    score: float = Field(description="Mahalanobis distance from normal behaviour")
+    threshold: float
+    flagged: bool = Field(description="Score above the alarm threshold")
+    top_summary: str = Field(description="The summary furthest from normal, e.g. 'J3 drive friction'")
+    top_deviation: float = Field(description="How far, in typical spreads of normal cycles")
+    processed_at: datetime
+
+
+class RealRobot(BaseModel):
+    faults: int = Field(description="Faulty cycles replayed in the last 24 hours")
+    caught: int
+    normal: int
+    false_alarms: int
+    cycles: list[RealCycle] = Field(description="The 40 newest cycles, oldest first")
+
+
 class Health(BaseModel):
     status: Literal["ok", "waiting"]
     latest_reading: datetime | None
@@ -203,7 +226,10 @@ app = FastAPI(
     title="RoboTrack API",
     version="1.0",
     description="Read-only access to RoboTrack's live robot fleet: joint readings, model results, work orders, "
-                "nightly checks and pipeline health. All data is simulated. Answers are refreshed every second.",
+                "nightly checks and pipeline health, all simulated, plus a live replay of real robot data. Answers "
+                "are refreshed every second.\n\nReal robot data: voraus-AD (J. T. Brockmann, M. Rudolph, "
+                "B. Rosenhahn, B. Wandt, IEEE Transactions on Robotics, 2024), licensed CC BY-NC-SA 4.0; the "
+                "results derived from it here are shared under the same license.",
     docs_url="/api/docs", redoc_url=None, openapi_url="/api/openapi.json",
 )
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET"], allow_headers=[])
@@ -267,7 +293,7 @@ def cached(name, query, *args):
 def index():
     return {"name": "RoboTrack API", "docs": "/api/docs",
             "endpoints": ["/api/fleet", "/api/robots/{robot_id}", "/api/work-orders", "/api/nightly-checks",
-                          "/api/pipeline", "/api/health"]}
+                          "/api/pipeline", "/api/real-robot", "/api/health"]}
 
 
 @app.get("/api/fleet", response_model=Fleet, summary="Every joint's latest reading and model state")
@@ -295,6 +321,12 @@ def nightly_checks():
 @app.get("/api/pipeline", response_model=Pipeline, summary="Throughput and latency of the pipeline")
 def pipeline():
     return cached("pipeline", readmodel.pipeline)
+
+
+@app.get("/api/real-robot", response_model=RealRobot,
+         summary="Real robot data (voraus-AD) replayed live, and how the detector is doing")
+def real_robot():
+    return cached("real_robot", readmodel.real_robot)
 
 
 @app.get("/api/health", response_model=Health, summary="Whether live data is flowing")

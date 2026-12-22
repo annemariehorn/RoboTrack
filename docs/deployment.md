@@ -1,6 +1,6 @@
 # Deploy RoboTrack
 
-The public dashboard, https://robotrack.annemariehorn.com, runs on a small Linux server with Docker Compose. The server runs the whole pipeline (Kafka, PostgreSQL, the producer, all three consumers, the retention service, the read-only API and Streamlit) around the clock, behind an HTTPS proxy that sends `/api` to the API and everything else to the dashboard.
+The public dashboard, https://robotrack.annemariehorn.com, runs on a small Linux server with Docker Compose. The server runs the whole pipeline (Kafka, PostgreSQL, the producer, all three consumers, the retention service, the real-robot replay, the read-only API and Streamlit) around the clock, behind an HTTPS proxy that sends `/api` to the API and everything else to the dashboard.
 
 ## One-time setup
 
@@ -64,7 +64,8 @@ Open https://robotrack.annemariehorn.com. The HTTPS certificate is issued automa
 - **Deploying changes:** push to `main`. After GitHub Actions passes, the server picks up the commit within 5 minutes. Nothing else to do. If the HTTPS proxy's config (`deploy/vps/Caddyfile`) changed, the deploy script restarts just the proxy, since Caddy only reads its config at startup.
 - **Force a redeploy:** on the server, `sudo /opt/robotrack/deploy/vps/update.sh --force` (restarts every service; normal deploys restart only what changed)
 - **See what is running:** `cd /opt/robotrack && sudo docker compose -f docker-compose.yml -f deploy/vps/compose.vps.yml ps`
-- **Read logs:** add `logs --tail=100 producer` (or `storage`, `analytics`, `retention`, `api`, `flows`, `caddy`) to the same command.
+- **Read logs:** add `logs --tail=100 producer` (or `storage`, `analytics`, `retention`, `api`, `real-producer`, `real-consumer`, `flows`, `caddy`) to the same command.
+- **Real robot data:** on first start, `real-producer` downloads the 1.1 GB voraus-AD file into the `voraus-data` volume (resuming if interrupted) and prepares it, which takes a few minutes; the dashboard's Real robot panel says so until the first cycles arrive. If the download fails it retries every 10 minutes. `REAL_DATA_SOURCE=off` in `.env` turns the replay off.
 - **Open Prefect's UI** (nightly runs, their logs and retries): it only listens on the server itself. From your computer, run `ssh -i <your-key> -L 4200:localhost:4200 ubuntu@<server-ip>`, keep that session open, and browse to http://localhost:4200. Sign in with the `PREFECT_API_AUTH_STRING` value from the server's `.env`, which you can print with `sudo grep PREFECT_API_AUTH_STRING /opt/robotrack/.env`. The setup and deploy scripts generate it.
 - **Score a day again:** `sudo docker compose -f docker-compose.yml -f deploy/vps/compose.vps.yml exec flows prefect deployment run robotrack-nightly/nightly --param day=2026-12-19`
 - **Deployment history:** `sudo journalctl -u robotrack-update --since today`

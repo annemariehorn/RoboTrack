@@ -1,0 +1,2 @@
+# Real-robot replay: reading the voraus-AD Parquet file (realdata image only).
+pyarrow==26.0.1

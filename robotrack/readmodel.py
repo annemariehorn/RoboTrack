@@ -136,5 +136,19 @@ def pipeline(db):
             "seconds_to_raw_table": raw["delay"], "seconds_to_derived_table": derived["delay"]}
 
 
+def real_robot(db):
+    """The real-robot replay: its newest 40 cycles and how the detector did over the last 24 hours."""
+    cycles = _rows(db, """
+        SELECT seq, sample, session, label, anomaly, duration_s, score, threshold, flagged, top_summary,
+               top_deviation, processed_at
+        FROM real_robot_cycles ORDER BY processed_at DESC, seq DESC LIMIT 40""")
+    day = _one(db, """
+        SELECT count(*) FILTER (WHERE anomaly) AS faults, count(*) FILTER (WHERE anomaly AND flagged) AS caught,
+               count(*) FILTER (WHERE NOT anomaly) AS normal,
+               count(*) FILTER (WHERE NOT anomaly AND flagged) AS false_alarms
+        FROM real_robot_cycles WHERE processed_at > now() - interval '24 hours'""")
+    return {**day, "cycles": cycles[::-1]}
+
+
 def health(db):
     return {"latest_reading": _one(db, "SELECT max(timestamp) AS t FROM robot_telemetry")["t"]}

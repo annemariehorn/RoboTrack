@@ -66,7 +66,7 @@ flowchart TD
 
 ## Quick start
 
-Requirements: Docker Engine/Desktop with Compose v2, a reasonably recent machine with at least 4 GB available RAM, and ports 8501, 8000 and 4200 available.
+Requirements: Docker Engine/Desktop with Compose v2, a reasonably recent machine with at least 4 GB available RAM, and ports 8501, 8000 and 4200 available. On first start the real-robot replay downloads its 1.1 GB dataset once; set `REAL_DATA_SOURCE=off` in `.env` to skip it.
 
 1. Clone the repository and enter the project directory.
 2. Create a local environment file with unique secrets. Use URL-safe random passwords, not reused login credentials.
@@ -256,6 +256,7 @@ All the dashboard's data comes from a small [FastAPI](https://fastapi.tiangolo.c
 | `GET /api/work-orders` | The 30 newest work orders, 7-day totals and causes |
 | `GET /api/nightly-checks` | The last 7 nightly model-health and data-quality reports |
 | `GET /api/pipeline` | Throughput and how long a reading takes to reach each table |
+| `GET /api/real-robot` | The real-robot replay: its newest 40 cycles and how the detector did over the last 24 hours |
 | `GET /api/health` | Whether live data is flowing |
 
 ```bash
@@ -339,6 +340,17 @@ The vibration model's reading-level recall is low by design now: it never fires 
 
 The dataset is licensed CC BY-NC-SA 4.0, so it isn't stored here: `python -m scripts.real_robot_study` downloads it and reproduces every number in [docs/real-robot-results.json](docs/real-robot-results.json).
 
+```mermaid
+flowchart LR
+    File[(voraus-AD file, in a Docker volume)] --> Producer[Real-data producer]
+    Producer -->|one held-out cycle per message, at recorded pace| Topic["Kafka: real-robot-cycles"]
+    Topic -->|robotrack-real-v1| Consumer[Real-data consumer: scores each cycle]
+    Consumer --> Table[(real_robot_cycles)]
+    Table --> API[Read-only API] --> Dashboard[Dashboard: Real robot panel]
+```
+
+**Live replay.** The same data also runs through the live pipeline as a fifth, clearly labelled robot ([robotrack/realdata.py](robotrack/realdata.py)). On first start, a producer downloads and verifies the file into a Docker volume, summarises every cycle and fits the study's main detector (re-baselined, 45 summaries, Mahalanobis distance). It then replays the 966 held-out cycles to their own Kafka topic, `real-robot-cycles`, one cycle per message at its recorded pace (about 11 seconds), in a fresh random order on each pass. A consumer scores each cycle and stores the result in `real_robot_cycles`. The dashboard's **Real robot** panel and `GET /api/real-robot` show each cycle's score against the alarm threshold, what actually happened in the recording, the summary furthest from normal, and the share of faults caught and false alarms over the last 24 hours. No cycle on the page was used to fit the detector, and each is scored on its own, so the live rates converge to the study's (69% caught, 2.4% false alarms). The study and the replay share one module ([robotrack/voraus.py](robotrack/voraus.py)), so they summarise and score cycles identically; the dataset's labels travel with each cycle for scoring only and never reach the detector. Set `REAL_DATA_SOURCE=off` in `.env` to skip the download.
+
 ## Orchestration: nightly checks
 
 A [Prefect](https://www.prefect.io) flow ([robotrack/flows.py](robotrack/flows.py)) runs every night at 00:30 UTC and scores the previous day. Kafka still handles everything live; Prefect handles the scheduled batch work around it.
@@ -361,9 +373,9 @@ How the project handles the concerns behind most data engineering decisions, wit
 - **Scalability.** Telemetry and alerts are keyed by `robot_id` across four partitions, so each consumer group can run up to four copies in parallel while every joint's readings stay in order. Adding the maintenance service later needed no change to the Kafka producer or the storage consumer, because each service reads under its own consumer group. The API shares each answer for a second, so more visitors don't mean more database queries. The limit: one Kafka broker and one PostgreSQL server, so growing much further would need more partitions and a replicated cluster.
 - **Reliability.** Delivery is at-least-once with idempotent writes ([see above](#reliability-and-stream-processing)), and work order IDs are deterministic, so a replayed message never duplicates anything. Schema upgrades are idempotent and run under a database lock, so services starting together cannot collide ([robotrack/schema.py](robotrack/schema.py)). Containers restart on failure and wait for Kafka and PostgreSQL health checks. CI runs the whole stack on x86 and ARM before anything deploys.
 - **Observability.** Every row records when it was written (`ingested_at`, `processed_at`), and the dashboard turns that into live throughput and delay per table. The status chip turns to *Stale* when new data stops arriving, instead of showing old numbers as current, and `/api/health` reports the same from outside. [scripts/verify_pipeline.py](scripts/verify_pipeline.py) checks a running stack end to end, and a [nightly flow](#orchestration-nightly-checks) scores the live system and checks the day's data. Missing: alerting to a person when the site goes down.
-- **Data quality and governance.** Columns are typed, with checks such as non-negative torque, vibration and power, and a fixed set of work order statuses. The simulator's fault label is stored for scoring but kept out of every model input, and tests enforce this. Raw and derived data are kept for 14 days, with all-time totals preserved. The site and README label the data as simulated, and model results are versioned in [docs/model-evaluation.json](docs/model-evaluation.json).
+- **Data quality and governance.** The real-robot dataset's license (CC BY-NC-SA 4.0) is respected: it is downloaded into a Docker volume, never committed or built into an image, and the page and API credit it. Columns are typed, with checks such as non-negative torque, vibration and power, and a fixed set of work order statuses. The simulator's fault label is stored for scoring but kept out of every model input, and tests enforce this. Raw and derived data are kept for 14 days, with all-time totals preserved. The site and README label the data as simulated, and model results are versioned in [docs/model-evaluation.json](docs/model-evaluation.json).
 - **Security.** Database passwords are generated on each machine and never committed. Only the HTTPS proxy is reachable from the internet, behind a firewall. Containers run as a non-root user. Prefect's API needs a generated credential, and its UI listens only on the server itself. The server pulls tested commits itself, so GitHub holds no deploy keys and the server accepts no inbound deploys. The dashboard has no database credentials; the API reads as a SELECT-only user with read-only sessions, accepts only GET requests and rate-limits visitors. The dashboard bundles its font, so visitors' browsers make no third-party requests (the API's docs page loads Swagger UI from a CDN).
-- **Efficiency.** The 14-day event count is a running total rather than a count over millions of rows. Indexes match the dashboard's queries, including a partial index on open work orders, and live status cards scan only the newest 30 seconds. Retention deletes in batches of 5,000 rows. Limiting the classifier to one thread cut the analytics service from about half a CPU core to almost nothing. The whole stack, with two weeks of data, uses about 1.3–1.4 GB of memory on a single-core server; Prefect adds about 350 MB and is capped at 896 MB so it can never starve the pipeline. The API is capped at 192 MB.
+- **Efficiency.** The 14-day event count is a running total rather than a count over millions of rows. Indexes match the dashboard's queries, including a partial index on open work orders, and live status cards scan only the newest 30 seconds. Retention deletes in batches of 5,000 rows. Limiting the classifier to one thread cut the analytics service from about half a CPU core to almost nothing. The whole stack, with two weeks of data, uses about 1.3–1.4 GB of memory on a single-core server; Prefect adds about 350 MB and is capped at 896 MB so it can never starve the pipeline. The API is capped at 192 MB. The real-robot replay prepares its data once in a child process (peak about 700 MB, then released) and then uses about 100 MB.
 
 ## Tests and demonstration
 
@@ -373,13 +385,13 @@ python -m pytest -q
 python -m scripts.evaluate
 ```
 
-The tests cover schema/identity, physics-inspired power consistency, simulated stream duration, random fault scheduling, rolling results, warm-up, sustained drift detection, the vibration baseline recovering after a fault, exclusion of ground-truth labels from forecasts and classifier features, the alert state machine, work-order rules including redelivered messages, the saved model, a held-out simulation, the API (validation, read-only methods, shared answers, rate limits and response shapes), and which services a deploy restarts. GitHub Actions additionally runs a real Docker Compose integration test and checks that both tables and joined event counts grow for at least five minutes.
+The tests cover schema/identity, physics-inspired power consistency, simulated stream duration, random fault scheduling, rolling results, warm-up, sustained drift detection, the vibration baseline recovering after a fault, exclusion of ground-truth labels from forecasts and classifier features, the alert state machine, work-order rules including redelivered messages, the saved model, a held-out simulation, the API (validation, read-only methods, shared answers, rate limits and response shapes), the real-robot replay (only held-out cycles are replayed, live scores match the offline study exactly, labels never reach the detector), and which services a deploy restarts. GitHub Actions additionally runs a real Docker Compose integration test and checks that both tables and joined event counts grow for at least five minutes.
 
 ### Recorded end-to-end run (December 5, 2026)
 
 The first local integration run used actual Apache Kafka 3.9.1, PostgreSQL 16.2, both consumers and Streamlit 1.42.2. Both tables grew from 168 to 3,840 rows over **305.01 seconds** (3,672 new records in each table); every sampled checkpoint showed matching event IDs across the tables. The run ended with 76 flagged observations, and the Streamlit test harness confirmed five metrics and six charts without exceptions. See [the timestamped integration log](docs/integration-run.jsonl).
 
-GitHub Actions repeats this on every push: it starts the Docker Compose stack, checks that both tables keep growing for 305 seconds, and renders the dashboard against the live tables. It also checks that the public-server configuration exposes only the HTTPS proxy, that the retention service is running, that the running event count matches the table, that the alerts topic, maintenance consumer and work orders table exist, and that the classifier is loaded and writing predictions. For the API, it checks that every endpoint serves live data and rejects writes, that the read-only database user can read but not write even in a read-write transaction, that neither the dashboard nor the API holds the owner's password, and that the real Caddyfile sends `/api` to the API, everything else to the dashboard, and rate-limits visitors.
+GitHub Actions repeats this on every push: it starts the Docker Compose stack, checks that both tables keep growing for 305 seconds, and renders the dashboard against the live tables. It also checks that the public-server configuration exposes only the HTTPS proxy, that the retention service is running, that the running event count matches the table, that the alerts topic, maintenance consumer and work orders table exist, and that the classifier is loaded and writing predictions. It runs the real-robot replay on a small synthetic stand-in with the same columns and checks that cycles flow through Kafka, are scored and reach the API. For the API, it checks that every endpoint serves live data and rejects writes, that the read-only database user can read but not write even in a read-write transaction, that neither the dashboard nor the API holds the owner's password, and that the real Caddyfile sends `/api` to the API, everything else to the dashboard, and rate-limits visitors.
 
 ## Public deployment
 
@@ -396,6 +408,7 @@ Server setup is one command ([deploy/vps/setup.sh](deploy/vps/setup.sh)); step-b
 ```text
 robotrack/                Generator, Kafka producer, three consumers, analytics and alert logic, retention
 robotrack/api.py         Public read-only API (FastAPI); its queries are in readmodel.py
+robotrack/realdata.py    Live replay of real robot data (voraus-AD); shares robotrack/voraus.py with the study
 robotrack/flows.py       Prefect flow: nightly model health and data quality (logic in health.py)
 robotrack/models/        Trained fault classifier
 database/init.sql        Typed PostgreSQL schema and indexes
@@ -408,7 +421,7 @@ scripts/fault_signatures.py  Fault signatures and feature importance for the eng
 scripts/real_robot_study.py  Offline study on real robot data (voraus-AD)
 scripts/verify_pipeline.py  Checks a running stack end to end
 tests/                   Unit tests
-docker-compose.yml       Apache Kafka (2 topics), PostgreSQL, producer, 3 consumers, retention, API, dashboard, Prefect
+docker-compose.yml       Apache Kafka (3 topics), PostgreSQL, producers, consumers, retention, API, dashboard, Prefect
 requirements-flows.txt   Prefect, installed only in the orchestration image
 deploy/vps/              Public-server setup, HTTPS proxy and automatic deployment
 docs/                    Engineering notes, real robot study, deployment guide and evaluation evidence

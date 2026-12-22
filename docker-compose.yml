@@ -71,7 +71,9 @@ services:
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists
         --topic robot-telemetry --partitions 4 --replication-factor 1 &&
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists
-        --topic robot-alerts --partitions 4 --replication-factor 1
+        --topic robot-alerts --partitions 4 --replication-factor 1 &&
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists
+        --topic real-robot-cycles --partitions 1 --replication-factor 1
   postgres:
     image: postgres:16
     restart: unless-stopped
@@ -103,6 +105,39 @@ services:
   retention:
     <<: *app
     command: ["python", "-m", "robotrack.retention"]
+  # Real robot data (voraus-AD) replayed live. The producer downloads and prepares the dataset into the
+  # voraus-data volume on first start (1.1 GB, once), then replays held-out cycles at their recorded pace;
+  # the consumer scores each cycle. REAL_DATA_SOURCE=off disables both; CI uses a small synthetic fixture.
+  real-producer:
+    <<: *app
+    build:
+      context: .
+      target: realdata
+    command: ["python", "-m", "robotrack.realdata", "produce"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      REAL_DATA_SOURCE: ${REAL_DATA_SOURCE:-voraus}
+      REAL_DATA_SPEED: ${REAL_DATA_SPEED:-1}
+      OMP_NUM_THREADS: "1"
+    volumes:
+      - voraus-data:/data/voraus
+    # Preparing the dataset (once) peaks near 700 MB in a child process; the replay itself needs about 100 MB.
+    mem_limit: 1g
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+  real-consumer:
+    <<: *app
+    build:
+      context: .
+      target: realdata
+    command: ["python", "-m", "robotrack.realdata", "consume"]
+    environment:
+      <<: *app-env
+      REAL_DATA_SOURCE: ${REAL_DATA_SOURCE:-voraus}
+    volumes:
+      - voraus-data:/data/voraus:ro
+    mem_limit: 256m
   # Public, read-only API. It holds only the read-only database password, never the owner's.
   api:
     <<: *app
@@ -184,3 +219,4 @@ volumes:
   kafka-data:
   postgres-data:
   prefect-data:
+  voraus-data:

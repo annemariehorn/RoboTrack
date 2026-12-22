@@ -23,6 +23,7 @@ def scope(*paths):
     (["scripts/evaluate.py", "robotrack/models/fault_classifier.joblib"], "all"),
     (["dashboard/app.py", "README.md"], "dashboard"),
     (["robotrack/api.py"], "all"),
+    (["robotrack/realdata.py", "requirements-realdata.txt"], "all"),
     (["deploy/vps/Caddyfile"], "all"),
     (["docs/model-evaluation.json", "docs/engineering-notes.md"], "dashboard"),
     (["dashboard/robot_view/frontend/dist/index.html", ".streamlit/config.toml"], "dashboard"),

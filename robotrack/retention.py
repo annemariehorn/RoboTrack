@@ -50,6 +50,9 @@ def prune(db, days, batch=BATCH):
     with db.transaction():
         deleted["work_orders"] = db.execute(
             "DELETE FROM work_orders WHERE opened_at < now() - %s * interval '1 day'", (days,)).rowcount
+    with db.transaction():
+        deleted["real_robot_cycles"] = db.execute(
+            "DELETE FROM real_robot_cycles WHERE processed_at < now() - %s * interval '1 day'", (days,)).rowcount
     return deleted
 
 

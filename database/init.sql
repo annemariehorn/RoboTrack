@@ -121,3 +121,25 @@ CREATE TABLE IF NOT EXISTS data_quality_daily (
     computed_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (day, check_name)
 );
+
+-- Real robot data (voraus-AD), replayed live by robotrack/realdata.py: one row per recorded work cycle.
+-- label and anomaly are the dataset's ground truth, stored for scoring only; the detector never sees them.
+CREATE TABLE IF NOT EXISTS real_robot_cycles (
+    replay_id UUID NOT NULL,
+    seq INTEGER NOT NULL,
+    sample INTEGER NOT NULL,
+    session TEXT NOT NULL,
+    label TEXT NOT NULL,
+    anomaly BOOLEAN NOT NULL,
+    duration_s DOUBLE PRECISION NOT NULL CHECK (duration_s > 0),
+    score DOUBLE PRECISION NOT NULL,
+    threshold DOUBLE PRECISION NOT NULL,
+    flagged BOOLEAN NOT NULL,
+    top_summary TEXT NOT NULL,
+    top_deviation DOUBLE PRECISION NOT NULL,
+    detector_id TEXT NOT NULL,
+    published_at TIMESTAMPTZ NOT NULL,
+    processed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (replay_id, seq)
+);
+CREATE INDEX IF NOT EXISTS real_robot_cycles_recent ON real_robot_cycles (processed_at DESC);

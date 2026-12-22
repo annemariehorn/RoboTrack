@@ -9,6 +9,7 @@ def main():
     assert len(app.get("plotly_chart")) >= 3, "Missing domain charts"
     assert any("last 14 days" in m.label for m in app.metric), "Missing the 14-day events KPI"
     assert any("Open work orders" in m.label for m in app.metric), "Missing the maintenance section"
+    assert any("Faults caught, 24 h" in m.label for m in app.metric), "Missing the real-robot panel"
     print(f"PASS: {len(app.metric)} live metrics, {len(app.get('plotly_chart'))} charts, no app exceptions")
 
 
