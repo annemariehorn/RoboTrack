@@ -1,6 +1,6 @@
 # Deploy RoboTrack
 
-The public dashboard, https://robotrack.annemariehorn.com, runs on a small Linux server with Docker Compose. The server runs the whole pipeline (Kafka, PostgreSQL, the producer, all three consumers, the retention service and Streamlit) around the clock, behind an HTTPS proxy.
+The public dashboard, https://robotrack.annemariehorn.com, runs on a small Linux server with Docker Compose. The server runs the whole pipeline (Kafka, PostgreSQL, the producer, all three consumers, the retention service, the read-only API and Streamlit) around the clock, behind an HTTPS proxy that sends `/api` to the API and everything else to the dashboard.
 
 ## One-time setup
 
@@ -53,18 +53,18 @@ While logged in to the server, paste:
 curl -fsSL https://raw.githubusercontent.com/annemariehorn/RoboTrack/main/deploy/vps/setup.sh | sudo bash -s -- robotrack.annemariehorn.com
 ```
 
-The script installs Docker, opens only SSH, HTTP and HTTPS in the server firewall, adds swap, clones the repository to `/opt/robotrack`, generates the database password and Prefect credential in `/opt/robotrack/.env`, builds and starts every service, and installs the automatic-deployment timer. The first build takes about 5–10 minutes. It prints the server's public IP and the dashboard address when done.
+The script installs Docker, opens only SSH, HTTP and HTTPS in the server firewall, adds swap, clones the repository to `/opt/robotrack`, generates the database passwords (the owner's and the API's read-only user's) and Prefect credential in `/opt/robotrack/.env`, builds and starts every service, and installs the automatic-deployment timer. The first build takes about 5–10 minutes. It prints the server's public IP and the dashboard address when done.
 
 ### Check it
 
-Open https://robotrack.annemariehorn.com. The HTTPS certificate is issued automatically once the DNS record resolves, which can take a few minutes after adding it. The dashboard shows **LIVE** within about a minute of the pipeline starting.
+Open https://robotrack.annemariehorn.com. The HTTPS certificate is issued automatically once the DNS record resolves, which can take a few minutes after adding it. The dashboard shows **LIVE** within about a minute of the pipeline starting, and https://robotrack.annemariehorn.com/api/health reports `"status":"ok"`.
 
 ## Day-to-day
 
 - **Deploying changes:** push to `main`. After GitHub Actions passes, the server picks up the commit within 5 minutes. Nothing else to do.
 - **Force a redeploy:** on the server, `sudo /opt/robotrack/deploy/vps/update.sh --force` (restarts every service; normal deploys restart only what changed)
 - **See what is running:** `cd /opt/robotrack && sudo docker compose -f docker-compose.yml -f deploy/vps/compose.vps.yml ps`
-- **Read logs:** add `logs --tail=100 producer` (or `storage`, `analytics`, `retention`, `flows`, `caddy`) to the same command.
+- **Read logs:** add `logs --tail=100 producer` (or `storage`, `analytics`, `retention`, `api`, `flows`, `caddy`) to the same command.
 - **Open Prefect's UI** (nightly runs, their logs and retries): it only listens on the server itself. From your computer, run `ssh -i <your-key> -L 4200:localhost:4200 ubuntu@<server-ip>`, keep that session open, and browse to http://localhost:4200. Sign in with the `PREFECT_API_AUTH_STRING` value from the server's `.env`, which you can print with `sudo grep PREFECT_API_AUTH_STRING /opt/robotrack/.env`. The setup and deploy scripts generate it.
 - **Score a day again:** `sudo docker compose -f docker-compose.yml -f deploy/vps/compose.vps.yml exec flows prefect deployment run robotrack-nightly/nightly --param day=2026-12-19`
 - **Deployment history:** `sudo journalctl -u robotrack-update --since today`

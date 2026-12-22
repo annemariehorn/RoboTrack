@@ -1,0 +1,93 @@
+"""The public API: validation, read-only methods, caching, rate limits and response shapes (no database needed)."""
+from contextlib import contextmanager
+from datetime import datetime, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+
+from robotrack import api
+
+NOW = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture
+def client(monkeypatch):
+    calls = []
+
+    @contextmanager
+    def fake_connect(reader=False):
+        calls.append(reader)
+        yield object()
+
+    monkeypatch.setattr(api, "connect_db", fake_connect)
+    monkeypatch.setattr(api, "limiter", api.Limiter(per_minute=60, burst=3))
+    api._cache.clear()
+    c = TestClient(api.app)
+    c.calls = calls
+    return c
+
+
+def fleet_data(db):
+    reading = {"robot_id": "ROBOT-01", "joint_id": "J1", "timestamp": NOW, "motor_temperature_c": 40.0,
+               "torque_nm": 20.0, "power_w": 60.0, "vibration_mm_s": 0.8}
+    state = {"robot_id": "ROBOT-01", "joint_id": "J1", "timestamp": NOW, "anomaly": False, "anomaly_score": 0.0,
+             "model_count": 100, "alert_active": False}
+    return {"latest_reading": NOW, "latest_result": NOW, "stored_readings": 1000, "readings_last_minute": 720,
+            "readings": [reading], "five_minutes_earlier": [], "model_states": [state],
+            "open_work_orders": [{"robot_id": "ROBOT-01", "open": 1}]}
+
+
+def test_bad_robot_joint_or_window_is_rejected(client):
+    assert client.get("/api/robots/ROBOT-09").status_code == 422
+    assert client.get("/api/robots/ROBOT-01?joint=J7").status_code == 422
+    assert client.get("/api/robots/ROBOT-01?minutes=31").status_code == 422
+    assert client.calls == []   # rejected before touching the database
+
+
+def test_only_reads_are_allowed(client):
+    for method in ("post", "put", "patch", "delete"):
+        assert getattr(client, method)("/api/fleet").status_code == 405
+
+
+def test_connects_as_the_read_only_user_and_shares_answers(client, monkeypatch):
+    runs = []
+    monkeypatch.setattr(api.readmodel, "fleet", lambda db: runs.append(1) or fleet_data(db))
+    first, second = client.get("/api/fleet"), client.get("/api/fleet")
+    assert first.status_code == second.status_code == 200
+    assert first.json() == second.json()
+    assert len(runs) == 1 and client.calls == [True]
+
+
+def test_response_shape(client, monkeypatch):
+    monkeypatch.setattr(api.readmodel, "fleet", fleet_data)
+    body = client.get("/api/fleet").json()
+    assert body["readings"][0]["timestamp"] == "2026-12-21T12:00:00Z"
+    assert body["open_work_orders"] == [{"robot_id": "ROBOT-01", "open": 1}]
+
+
+def test_database_down_gives_503(client, monkeypatch):
+    @contextmanager
+    def broken(reader=False):
+        raise OSError("connection refused")
+        yield
+
+    monkeypatch.setattr(api, "connect_db", broken)
+    response = client.get("/api/pipeline")
+    assert response.status_code == 503
+    assert "connection refused" not in response.text   # no internals leak to visitors
+
+
+def test_visitors_are_rate_limited_but_the_dashboard_is_not(client, monkeypatch):
+    monkeypatch.setattr(api.readmodel, "health", lambda db: {"latest_reading": NOW})
+    visitor = {"X-Forwarded-For": "203.0.113.7"}
+    codes = [client.get("/api/health", headers=visitor).status_code for _ in range(5)]
+    assert codes[:3] == [200, 200, 200] and codes[3:] == [429, 429]
+    assert client.get("/api/health", headers={"X-Forwarded-For": "198.51.100.2"}).status_code == 200
+    assert all(client.get("/api/health").status_code == 200 for _ in range(10))   # internal: no header
+
+
+def test_docs_list_every_endpoint(client):
+    paths = set(client.get("/api/openapi.json").json()["paths"])
+    assert paths == {"/api/fleet", "/api/robots/{robot_id}", "/api/work-orders", "/api/nightly-checks",
+                     "/api/pipeline", "/api/health"}
+    assert client.get("/api/docs").status_code == 200

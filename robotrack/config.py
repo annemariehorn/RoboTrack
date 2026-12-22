@@ -9,7 +9,11 @@ ANALYTICS_GROUP = "robotrack-analytics-v1"
 MAINTENANCE_GROUP = "robotrack-maintenance-v1"
 
 
-def connect_db():
+READER_USER = "robotrack_reader"
+
+
+def connect_db(reader=False):
+    """Connect as the owner (pipeline services) or, with reader=True, as the read-only user the API uses."""
     import psycopg
     from psycopg.rows import dict_row
 
@@ -17,8 +21,8 @@ def connect_db():
         host=os.getenv("POSTGRES_HOST", "localhost"),
         port=os.getenv("POSTGRES_PORT", "5432"),
         dbname=os.getenv("POSTGRES_DB", "robotrack"),
-        user=os.getenv("POSTGRES_USER", "robotrack"),
-        password=os.environ["POSTGRES_PASSWORD"],
+        user=READER_USER if reader else os.getenv("POSTGRES_USER", "robotrack"),
+        password=os.environ["POSTGRES_READER_PASSWORD" if reader else "POSTGRES_PASSWORD"],
         connect_timeout=5,
         options="-c timezone=UTC",
         row_factory=dict_row,

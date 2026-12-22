@@ -11,6 +11,8 @@ x-env: &app-env
   POSTGRES_DB: robotrack
   POSTGRES_USER: robotrack
   POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Create .env with a unique POSTGRES_PASSWORD}
+  # The services create the API's read-only database user with this password.
+  POSTGRES_READER_PASSWORD: ${POSTGRES_READER_PASSWORD:?Add a unique POSTGRES_READER_PASSWORD to .env}
   EVENT_INTERVAL_SECONDS: ${EVENT_INTERVAL_SECONDS:-2}
   SIMULATION_SEED: ${SIMULATION_SEED:-706}
   RETENTION_DAYS: ${RETENTION_DAYS:-14}
@@ -101,9 +103,34 @@ services:
   retention:
     <<: *app
     command: ["python", "-m", "robotrack.retention"]
+  # Public, read-only API. It holds only the read-only database password, never the owner's.
+  api:
+    <<: *app
+    command: ["uvicorn", "robotrack.api:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: robotrack
+      POSTGRES_READER_PASSWORD: ${POSTGRES_READER_PASSWORD:?Add a unique POSTGRES_READER_PASSWORD to .env}
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    mem_limit: 192m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api',timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  # The dashboard reads everything through the API and has no database credentials.
   dashboard:
     <<: *app
     command: ["streamlit", "run", "dashboard/app.py", "--server.address=0.0.0.0"]
+    environment:
+      API_URL: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
     ports:
       - "${DASHBOARD_PORT:-8501}:8501"
     healthcheck:

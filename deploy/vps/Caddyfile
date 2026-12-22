@@ -1,5 +1,12 @@
 {$SITE_ADDRESS} {
 	encode gzip
-	reverse_proxy dashboard:8501
 	header Strict-Transport-Security "max-age=31536000"
+	# The read-only API and its docs; Caddy sets X-Forwarded-For, which the API uses to rate-limit visitors.
+	@api path /api /api/*
+	handle @api {
+		reverse_proxy api:8000
+	}
+	handle {
+		reverse_proxy dashboard:8501
+	}
 }

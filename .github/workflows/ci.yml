@@ -10,7 +10,7 @@ jobs:
           python-version: '3.12'
       - run: pip install -r requirements-dev.txt
       - run: python -m pytest -q
-      - run: python -m scripts.evaluate
+      - run: python -m scripts.evaluate --quick   # the 24-hour run takes ~10 min; run it by hand when models change
   integration:
     # x86 (Hetzner, most laptops) and ARM64 (Oracle Cloud Ampere, Apple silicon).
     strategy:
@@ -21,15 +21,44 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Generate ephemeral database password and Prefect credential
+      - name: Generate ephemeral database passwords and Prefect credential
         run: |
           echo "POSTGRES_PASSWORD=$(openssl rand -hex 18)" > .env
+          echo "POSTGRES_READER_PASSWORD=$(openssl rand -hex 18)" >> .env
           echo "PREFECT_API_AUTH_STRING=robotrack:$(openssl rand -hex 18)" >> .env
       - name: Public-server overlay is valid (HTTPS proxy only, no other public ports)
         run: SITE_ADDRESS=robotrack.example.com docker compose -f docker-compose.yml -f deploy/vps/compose.vps.yml config -q
       - run: docker compose up -d --build
       - run: docker compose exec -T analytics python -m scripts.verify_pipeline --seconds 305
       - run: docker compose exec -T dashboard python -m scripts.check_dashboard
+      - name: The API serves live data, only allows reads, and the dashboard has no database password
+        run: |
+          curl -fsS http://127.0.0.1:8000/api/health | grep -q '"status":"ok"'
+          curl -fsS http://127.0.0.1:8000/api/fleet | python3 -c "import json, sys; d = json.load(sys.stdin); assert len(d['readings']) == 24, d"
+          curl -fsS "http://127.0.0.1:8000/api/robots/ROBOT-01?joint=J2&minutes=5" | grep -q '"joint_id":"J2"'
+          curl -fsS http://127.0.0.1:8000/api/work-orders > /dev/null && curl -fsS http://127.0.0.1:8000/api/nightly-checks > /dev/null
+          curl -fsS http://127.0.0.1:8000/api/docs | grep -q swagger
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8000/api/fleet)" = 405
+          docker compose exec -T dashboard sh -c 'test -z "$POSTGRES_PASSWORD" && test -z "$POSTGRES_READER_PASSWORD"'
+          docker compose exec -T api sh -c 'test -z "$POSTGRES_PASSWORD"'
+      - name: The API's database user can read but not write, even in a read-write transaction
+        run: |
+          docker compose exec -T api python -c "
+          import psycopg
+          from robotrack.config import connect_db
+          with connect_db(reader=True) as db:
+              assert db.execute('SELECT count(*) AS n FROM robot_telemetry').fetchone()['n'] > 0
+          for sql in ('DELETE FROM work_orders', 'BEGIN READ WRITE; DELETE FROM work_orders',
+                      'BEGIN READ WRITE; CREATE TABLE x (i int)'):
+              with connect_db(reader=True) as db:
+                  db.autocommit = True   # so BEGIN READ WRITE really starts a read-write transaction
+                  try:
+                      db.execute(sql)
+                  except (psycopg.errors.ReadOnlySqlTransaction, psycopg.errors.InsufficientPrivilege):
+                      continue
+              raise SystemExit(f'not refused: {sql}')
+          print('PASS: read-only user can read and cannot write')"
+          ! docker compose exec -T -e POSTGRES_READER_PASSWORD=wrong api python -c "from robotrack.config import connect_db; connect_db(reader=True)"
       - name: Alerts topic, maintenance consumer and work orders table exist
         run: |
           docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list | grep -qx robot-alerts
@@ -76,8 +105,17 @@ jobs:
       - run: curl --fail --retry 10 --retry-delay 2 http://localhost:8501/_stcore/health
       - name: Served page has the RoboTrack title and link preview
         run: curl -fsS http://localhost:8501/ | grep -q 'og:title" content="RoboTrack'
-      - name: HTTPS proxy image is available for this architecture
-        run: docker pull -q caddy:2.8
+      - name: The real Caddyfile sends /api to the API and everything else to the dashboard
+        run: |
+          docker run -d --name proxy --network robotrack_default -p 127.0.0.1:8080:8080 -e SITE_ADDRESS=:8080 \
+            -v "$PWD/deploy/vps/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.8
+          sleep 3
+          curl -fsS http://127.0.0.1:8080/api/health | grep -q '"status":"ok"'
+          curl -fsS http://127.0.0.1:8080/ | grep -q 'og:title" content="RoboTrack'
+          # Visitors (they come through the proxy) are rate-limited; the burst allows 30 requests at once.
+          codes=$(for i in $(seq 1 40); do curl -s -o /dev/null -w '%{http_code} ' http://127.0.0.1:8080/api/health; done)
+          echo "$codes" | grep -q 429
+          docker rm -f proxy
       - name: Memory footprint of the running pipeline
         if: always()
         run: |

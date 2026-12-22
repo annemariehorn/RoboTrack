@@ -4,3 +4,6 @@ streamlit==1.42.2
 plotly==6.0.0
 pandas==2.2.3
 scikit-learn==1.9.1
+# FastAPI 0.165 is the version Prefect (requirements-flows.txt) accepts, so both images agree.
+fastapi==0.165.2
+uvicorn==0.58.0

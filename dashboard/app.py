@@ -6,20 +6,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import base64
 import json
+import os
 from datetime import datetime, timezone
 from html import escape
 
 import pandas as pd
 import plotly.graph_objects as go
+import requests
 import streamlit as st
 
 from robotrack.analytics import ALARM_THRESHOLD, ALERT_ML_PROBABILITY, ML_WARMUP, WARMUP
 from robotrack.maintenance import label as cause_label
-from robotrack.config import connect_db
 from robotrack.generator import ROBOTS, JOINTS
 from robot_view import robot_view
 
 REPO_URL = "https://github.com/annemariehorn/RoboTrack"
+API_URL = os.getenv("API_URL", "http://localhost:8000").rstrip("/")
 JOINT_NAMES = {"J1": "base", "J2": "shoulder", "J3": "elbow", "J4": "forearm", "J5": "wrist", "J6": "flange"}
 ASSETS = Path(__file__).resolve().parent / "assets"
 
@@ -314,12 +316,10 @@ def section_bar():
     """Jump links to each section, pinned to the top, with live counts from the work orders."""
     open_orders = robots = 0
     try:
-        with connect_db() as db:
-            row = db.execute("SELECT count(*) AS n, count(DISTINCT robot_id) AS robots FROM work_orders "
-                             "WHERE status = 'open'").fetchone()
-            open_orders, robots = row["n"], row["robots"]
+        counts = [r["open"] for r in api("/api/fleet")["open_work_orders"]]
+        open_orders, robots = sum(counts), len(counts)
     except Exception:
-        pass  # table not there yet: show the links without counts
+        pass  # API not reachable yet: show the links without counts
     robot, joint = selected("f_robot", "ROBOT-03"), selected("f_joint", "J2")
     fleet = (f'<i class="bad" title="{robots} robot{"s" if robots != 1 else ""} with an open work order"></i>'
              if robots else '<i title="No open work orders"></i>')
@@ -335,8 +335,27 @@ def section_bar():
 </nav>""", unsafe_allow_html=True)
 
 
-def frame(db, sql, params=()):
-    return pd.DataFrame(db.execute(sql, params).fetchall())
+SESSION = requests.Session()
+
+
+def api(path, **params):
+    """All data comes from the RoboTrack API; the dashboard has no database access of its own."""
+    response = SESSION.get(f"{API_URL}{path}", params=params, timeout=5)
+    response.raise_for_status()
+    return response.json()
+
+
+def frame(rows, times=("timestamp",)):
+    """Rows from the API as a DataFrame, with its time columns parsed (UTC)."""
+    df = pd.DataFrame(rows)
+    for column in times:
+        if column in df:
+            df[column] = pd.to_datetime(df[column], utc=True)
+    return df
+
+
+def when(value):
+    return None if value is None else pd.Timestamp(value)
 
 
 def style(fig, y_title=None, height=270):
@@ -373,26 +392,6 @@ def card(name, title, note=""):
 
 def pct(now, before):
     return None if not before else f"{(now - before) / before * 100:+.1f}% vs 5 min ago"
-
-
-@st.cache_data(ttl=60, show_spinner=False)
-def has_running_count():
-    with connect_db() as db:
-        return db.execute("""SELECT 1 FROM information_schema.columns
-                             WHERE table_name = 'pipeline_totals' AND column_name = 'stored_telemetry'""").fetchone()
-
-
-def stored_readings(db):
-    """Raw readings kept in PostgreSQL (the last 14 days).
-
-    Reads the running count kept by the storage consumer and retention service: one row, instant at any
-    table size. Before the storage consumer has seeded it (first start after an upgrade), count directly.
-    """
-    if has_running_count():
-        n = db.execute("SELECT stored_telemetry AS n FROM pipeline_totals").fetchone()
-        if n and n["n"] is not None:
-            return int(n["n"])
-    return int(db.execute("SELECT count(*) AS n FROM robot_telemetry").fetchone()["n"])
 
 
 def selected(key, default):
@@ -458,47 +457,15 @@ def pick(kind, value):
 def overview():
     """KPI cards and robot status. Only the newest seconds of each table are scanned."""
     try:
-        with connect_db() as db:
-            summary = db.execute("""
-                SELECT (SELECT max(timestamp) FROM robot_telemetry) AS latest,
-                       (SELECT max(timestamp) FROM robot_analytics) AS latest_derived
-            """).fetchone()
-            summary["stored"] = stored_readings(db)
-            fleet = frame(db, """
-                SELECT DISTINCT ON (robot_id, joint_id) robot_id, joint_id, timestamp,
-                    motor_temperature_c, torque_nm, power_w, vibration_mm_s
-                FROM robot_telemetry
-                WHERE timestamp >= %s::timestamptz - interval '30 seconds'
-                ORDER BY robot_id, joint_id, timestamp DESC
-            """, (summary["latest"],))
-            earlier = frame(db, """
-                SELECT DISTINCT ON (robot_id, joint_id) motor_temperature_c, power_w
-                FROM robot_telemetry
-                WHERE timestamp BETWEEN %s::timestamptz - interval '5 minutes 30 seconds'
-                                    AND %s::timestamptz - interval '5 minutes'
-                ORDER BY robot_id, joint_id, timestamp DESC
-            """, (summary["latest"], summary["latest"]))
-            last_minute = db.execute(
-                "SELECT count(*) AS n FROM robot_telemetry WHERE timestamp > %s::timestamptz - interval '1 minute'",
-                (summary["latest"],),
-            ).fetchone()["n"]
-            states = frame(db, """
-                SELECT DISTINCT ON (robot_id, joint_id) robot_id, joint_id, timestamp,
-                    anomaly, anomaly_score, model_count, alert_active
-                FROM robot_analytics
-                WHERE timestamp >= %s::timestamptz - interval '30 seconds'
-                ORDER BY robot_id, joint_id, timestamp DESC
-            """, (summary["latest_derived"],))
-            try:
-                open_orders = frame(db, "SELECT robot_id, count(*) AS n FROM work_orders WHERE status = 'open' "
-                                        "GROUP BY robot_id")
-            except Exception:  # table not created yet (first start after an upgrade)
-                db.rollback()
-                open_orders = pd.DataFrame(columns=["robot_id", "n"])
+        data = api("/api/fleet")
     except Exception:
         hero()
-        st.error("Unable to read PostgreSQL. Check that the database and pipeline services are running.")
+        st.error("Live data is unavailable. Check that the API, database and pipeline services are running.")
         return
+    summary = {"latest": when(data["latest_reading"]), "stored": data["stored_readings"]}
+    fleet, earlier, states = frame(data["readings"]), frame(data["five_minutes_earlier"]), frame(data["model_states"])
+    last_minute = data["readings_last_minute"]
+    open_orders = frame(data["open_work_orders"], times=())
 
     callout = ""
     shoulder = fleet[(fleet.robot_id == "ROBOT-01") & (fleet.joint_id == "J2")] if not fleet.empty else fleet
@@ -557,7 +524,7 @@ def overview():
                          help="Joints with an open alert, raised by the vibration model or the fault classifier.")
 
     chosen = selected("f_robot", "ROBOT-03")
-    orders = dict(zip(open_orders.robot_id, open_orders.n)) if not open_orders.empty else {}
+    orders = dict(zip(open_orders.robot_id, open_orders.open)) if not open_orders.empty else {}
     with st.container(key="panel_fleet"):
         st.markdown('<p class="rt-panel-title">Fleet status</p>', unsafe_allow_html=True)
         for column, (rid, task) in zip(st.columns(4), ROBOTS.items()):
@@ -590,46 +557,24 @@ def overview():
 @st.fragment(run_every=2)
 def visuals(robot, joint, minutes):
     try:
-        with connect_db() as db:
-            telemetry = frame(db, """
-                SELECT timestamp, joint_id, position_deg, velocity_deg_s, torque_nm, motor_temperature_c,
-                       vibration_mm_s, power_w, simulated_fault
-                FROM robot_telemetry
-                WHERE robot_id = %s AND timestamp >= now() - (%s * interval '1 minute')
-                ORDER BY timestamp DESC LIMIT 6000
-            """, (robot, minutes))
-            derived = frame(db, """
-                SELECT timestamp, rolling_temperature_c, rolling_torque_nm, rolling_vibration_rms,
-                       vibration_mm_s, expected_vibration, anomaly_score, anomaly, simulated_fault, model_count,
-                       ml_label, ml_confidence, ml_fault_probability, ml_smoothed, alert_active
-                FROM robot_analytics
-                WHERE robot_id = %s AND joint_id = %s AND timestamp >= now() - (%s * interval '1 minute')
-                ORDER BY timestamp DESC LIMIT 1000
-            """, (robot, joint, minutes))
-            joint_states = frame(db, """
-                SELECT DISTINCT ON (joint_id) joint_id, anomaly, anomaly_score, model_count, alert_active,
-                       ml_label, ml_confidence, ml_smoothed
-                FROM robot_analytics
-                WHERE robot_id = %s AND timestamp >= now() - interval '30 seconds'
-                ORDER BY joint_id, timestamp DESC
-            """, (robot,))
+        data = api(f"/api/robots/{robot}", joint=joint, minutes=minutes)
     except Exception:
-        st.error("Unable to read PostgreSQL.")
+        st.error("Live data is unavailable.")
         return
-    if telemetry.empty:
+    latest = frame(data["joints"])
+    if latest.empty:
         st.info("No recent readings for this selection.")
         return
-    telemetry = telemetry.sort_values("timestamp")
-    selection = telemetry[telemetry.joint_id == joint]
+    selection = frame(data["readings"])
     if selection.empty:
         st.info("Waiting for readings from the selected joint.")
         return
-    d = derived.sort_values("timestamp") if not derived.empty else derived
+    d, joint_states = frame(data["results"]), frame(data["joint_states"])
 
     st.markdown(f'<p class="rt-section">{robot} · {joint} {JOINT_NAMES[joint]}</p>', unsafe_allow_html=True)
     view, series = st.columns([5, 7])
     with view:
-        latest = telemetry.groupby("joint_id").tail(1).set_index("joint_id")
+        latest = latest.set_index("joint_id")
         scores = joint_states.set_index("joint_id") if not joint_states.empty else joint_states
         joints = []
         for j in JOINTS:
@@ -681,7 +626,7 @@ def visuals(robot, joint, minutes):
     left, right = st.columns(2)
     with left:
         with card("torque", "Torque across joints", f"mean, last {minutes} min"):
-            averages = telemetry.groupby("joint_id", as_index=False).torque_nm.mean()
+            averages = latest.reset_index()[["joint_id", "mean_torque_nm"]].rename(columns={"mean_torque_nm": "torque_nm"})
             colors = [ACCENT if j == joint else "rgba(255,255,255,0.22)" for j in averages.joint_id]
             fig = go.Figure(go.Bar(x=averages.joint_id, y=averages.torque_nm, marker=dict(color=colors,
                                    cornerradius=6), width=0.55, texttemplate="%{y:.0f}", textposition="outside",
@@ -814,29 +759,14 @@ COLLAPSED_ORDERS = 4
 def maintenance():
     """Work orders opened by the maintenance consumer from the robot-alerts topic."""
     try:
-        with connect_db() as db:
-            orders = frame(db, """
-                SELECT number, robot_id, joint_id, opened_at, closed_at, last_update_at, status, cause, confidence,
-                       severity, recommended_action, simulated_fault, by_vibration_model, by_classifier
-                FROM work_orders ORDER BY opened_at DESC LIMIT 30
-            """)
-            stats = db.execute("""
-                SELECT count(*) FILTER (WHERE status = 'open') AS open,
-                       count(*) FILTER (WHERE opened_at > now() - interval '24 hours') AS day,
-                       count(*) FILTER (WHERE status <> 'open' AND simulated_fault <> 'none') AS judged,
-                       count(*) FILTER (WHERE status <> 'open' AND simulated_fault <> 'none'
-                                        AND cause = simulated_fault) AS correct,
-                       percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM closed_at - opened_at))
-                           FILTER (WHERE status = 'resolved') AS median_open
-                FROM work_orders WHERE opened_at > now() - interval '7 days'
-            """).fetchone()
-            causes = frame(db, """
-                SELECT coalesce(cause, 'unknown') AS cause, count(*) AS n FROM work_orders
-                WHERE opened_at > now() - interval '7 days' GROUP BY 1 ORDER BY 2
-            """)
+        data = api("/api/work-orders")
     except Exception:
         st.info("Maintenance records will appear once the maintenance consumer is running.")
         return
+    orders = frame(data["latest"], times=("opened_at", "closed_at", "last_update_at"))
+    causes = frame(data["causes_7d"], times=()).rename(columns={"work_orders": "n"})
+    stats = {"open": data["open"], "day": data["opened_last_24h"], "judged": data["judged_7d"],
+             "correct": data["correct_7d"], "median_open": data["median_seconds_open_7d"]}
 
     a, b, c, d = st.columns(4)
     a.metric(":material/build: Open work orders", stats["open"],
@@ -923,15 +853,16 @@ CHECK_NAMES = {"completeness": "completeness", "longest_gap": "gaps", "impossibl
 def nightly_checks():
     """Results of the nightly Prefect flow: the live system scored against the simulator's labels."""
     try:
-        with connect_db() as db:
-            days = frame(db, """
-                SELECT day, faults, caught, cause_correct, median_seconds_to_work_order AS median_s, false_work_orders
-                FROM model_health_daily WHERE fault = 'all' ORDER BY day DESC LIMIT 7""")
-            checks = frame(db, """
-                SELECT day, check_name, status, detail FROM data_quality_daily
-                WHERE day >= current_date - 8 ORDER BY check_name""")
+        data = api("/api/nightly-checks")
     except Exception:
-        return   # tables appear with the nightly flow; until then the rest of the section is unaffected
+        return   # the rest of the section does not depend on the nightly report
+    days = frame(data["days"], times=()).rename(columns={"median_seconds_to_work_order": "median_s"})
+    checks = frame(data["checks"], times=()) if data["checks"] else pd.DataFrame(columns=["day", "check_name", "status", "detail"])
+    for df in (days, checks):
+        if not df.empty:
+            df["day"] = pd.to_datetime(df["day"]).dt.date
+    if not checks.empty:
+        checks = checks.sort_values("check_name")
     with card("nightly", "Nightly checks, last 7 days", "scored at 00:30 UTC"):
         if days.empty:
             st.markdown('<div class="rt-empty">The first nightly report appears after 00:30 UTC.</div>',
@@ -999,19 +930,10 @@ def flow_diagram():
 def pipeline_stats():
     """Live health of the pipeline: throughput and how long a reading takes to reach each table."""
     try:
-        with connect_db() as db:
-            latest = db.execute("SELECT max(timestamp) AS t FROM robot_telemetry").fetchone()["t"]
-            if latest is None:
-                return
-            raw = db.execute("""
-                SELECT count(*) AS n, avg(extract(epoch FROM ingested_at - timestamp)) AS delay
-                FROM robot_telemetry WHERE timestamp > %s::timestamptz - interval '1 minute'
-            """, (latest,)).fetchone()
-            derived = db.execute("""
-                SELECT avg(extract(epoch FROM processed_at - timestamp)) AS delay
-                FROM robot_analytics WHERE timestamp > %s::timestamptz - interval '1 minute'
-            """, (latest,)).fetchone()
+        data = api("/api/pipeline")
     except Exception:
+        return
+    if data["latest_reading"] is None:
         return
 
     def seconds(v):
@@ -1020,9 +942,9 @@ def pipeline_stats():
     # Same markup on every run, so the browser keeps the running animation instead of restarting it.
     st.markdown(f'<div class="rt-flow">{flow_diagram()}</div>', unsafe_allow_html=True)
     st.markdown(f"""<div class="rt-pipe-stats">
-  <div><span>Throughput</span><b>{raw["n"] / 60:.1f} events/s</b></div>
-  <div><span>Robot → raw table</span><b>{seconds(raw["delay"])}</b></div>
-  <div><span>Robot → derived table</span><b>{seconds(derived["delay"])}</b></div>
+  <div><span>Throughput</span><b>{data["events_per_second"]:.1f} events/s</b></div>
+  <div><span>Robot → raw table</span><b>{seconds(data["seconds_to_raw_table"])}</b></div>
+  <div><span>Robot → derived table</span><b>{seconds(data["seconds_to_derived_table"])}</b></div>
 </div>""", unsafe_allow_html=True)
 
 
