@@ -143,3 +143,19 @@ CREATE TABLE IF NOT EXISTS real_robot_cycles (
     PRIMARY KEY (replay_id, seq)
 );
 CREATE INDEX IF NOT EXISTS real_robot_cycles_recent ON real_robot_cycles (processed_at DESC);
+
+-- Messages a consumer set aside because they could never be processed (robotrack/consumer.py). The original
+-- bytes are also on the robot-dead-letters topic; this table makes them visible and is pruned like the rest.
+CREATE TABLE IF NOT EXISTS dead_letters (
+    id BIGSERIAL PRIMARY KEY,
+    failed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    consumer_group TEXT NOT NULL,
+    topic TEXT NOT NULL,
+    kafka_partition INTEGER NOT NULL,
+    kafka_offset BIGINT NOT NULL,
+    message_key TEXT,
+    error TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    UNIQUE (consumer_group, topic, kafka_partition, kafka_offset)
+);
+CREATE INDEX IF NOT EXISTS dead_letters_recent ON dead_letters (failed_at DESC);

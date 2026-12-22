@@ -114,6 +114,7 @@ jobs:
           docker compose exec -T postgres psql -U robotrack -d robotrack -tAc \
             "SELECT string_agg(check_name || '=' || status, ' ' ORDER BY check_name) FROM data_quality_daily WHERE day = '$day'" | tee checks.txt
           grep -q "completeness=fail" checks.txt && grep -q "duplicates=pass" checks.txt && grep -q "impossible_values=pass" checks.txt
+          grep -q "dead_letters=pass" checks.txt
       - run: curl --fail --retry 10 --retry-delay 2 http://localhost:8501/_stcore/health
       - name: Served page has the RoboTrack title and link preview
         run: curl -fsS http://localhost:8501/ | grep -q 'og:title" content="RoboTrack'
@@ -128,6 +129,34 @@ jobs:
           codes=$(for i in $(seq 1 40); do curl -s -o /dev/null -w '%{http_code} ' http://127.0.0.1:8080/api/health; done)
           echo "$codes" | grep -q 429
           docker rm -f proxy
+      - name: Malformed messages are set aside and every consumer keeps going
+        run: |
+          sql() { docker compose exec -T postgres psql -U robotrack -d robotrack -tAc "$1"; }
+          restarts() { docker inspect -f '{{.RestartCount}}' $(docker compose ps -q storage analytics maintenance) | awk '{n += $1} END {print n}'; }
+          before=$(restarts)
+          # Not JSON, wrong key, a missing field and an impossible value (negative torque, rejected by the table).
+          printf '%s\n' 'ROBOT-01|not json' 'ROBOT-02|{"robot_id": "ROBOT-03"}' 'ROBOT-03|{"robot_id": "ROBOT-03"}' \
+            "ROBOT-04|$(sql "SELECT (to_jsonb(t) - 'ingested_at') || jsonb_build_object('event_id', gen_random_uuid(), 'torque_nm', -5, 'sample_index', sample_index + 1000000) FROM robot_telemetry t WHERE robot_id = 'ROBOT-04' ORDER BY timestamp DESC LIMIT 1")" |
+            docker compose exec -T kafka /opt/kafka/bin/kafka-console-producer.sh --bootstrap-server localhost:9092 \
+              --topic robot-telemetry --property parse.key=true --property 'key.separator=|'
+          printf '%s\n' 'ROBOT-01|{"robot_id": "ROBOT-01"}' | docker compose exec -T kafka /opt/kafka/bin/kafka-console-producer.sh \
+            --bootstrap-server localhost:9092 --topic robot-alerts --property parse.key=true --property 'key.separator=|'
+          rows=$(sql "SELECT count(*) FROM robot_telemetry")
+          sleep 20
+          sql "SELECT consumer_group, error FROM dead_letters ORDER BY id"
+          # Storage sets aside all four (the impossible value fails its insert). Analytics sets aside the first three;
+          # the fourth it scores like any reading, since it only reads the telemetry. Maintenance sets aside the alert.
+          test "$(sql "SELECT count(*) FROM dead_letters WHERE consumer_group = 'robotrack-storage-v1'")" = 4
+          test "$(sql "SELECT count(*) FROM dead_letters WHERE consumer_group = 'robotrack-analytics-v1'")" -ge 3
+          test "$(sql "SELECT count(*) FROM dead_letters WHERE consumer_group = 'robotrack-maintenance-v1'")" = 1
+          sql "SELECT bool_or(error LIKE 'CheckViolation%') FROM dead_letters WHERE consumer_group = 'robotrack-storage-v1'" | grep -qx t
+          # The originals are on the dead-letter topic, and the API reports them.
+          docker compose exec -T kafka /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server localhost:9092 \
+            --topic robot-dead-letters | awk -F: '{n += $3} END {exit !(n >= 8)}'
+          curl -fsS http://127.0.0.1:8000/api/pipeline | python3 -c "import json, sys; d = json.load(sys.stdin); assert d['dead_letters_24h'] >= 8, d"
+          # No consumer restarted, and readings keep arriving.
+          test "$(restarts)" = "$before"
+          test "$(sql "SELECT count(*) FROM robot_telemetry")" -gt "$rows"
       - name: Memory footprint of the running pipeline
         if: always()
         run: |

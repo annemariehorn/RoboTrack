@@ -125,15 +125,17 @@ def nightly_checks(db):
 def pipeline(db):
     """Throughput over the last minute of data, and how long a reading takes to reach each table."""
     latest = _one(db, "SELECT max(timestamp) AS t FROM robot_telemetry")["t"]
+    dead = _one(db, "SELECT count(*) AS n FROM dead_letters WHERE failed_at > now() - interval '24 hours'")["n"]
     if latest is None:
         return {"latest_reading": None, "events_per_second": 0.0, "seconds_to_raw_table": None,
-                "seconds_to_derived_table": None}
+                "seconds_to_derived_table": None, "dead_letters_24h": dead}
     raw = _one(db, """SELECT count(*) AS n, avg(extract(epoch FROM ingested_at - timestamp)) AS delay
                       FROM robot_telemetry WHERE timestamp > %s::timestamptz - interval '1 minute'""", (latest,))
     derived = _one(db, """SELECT avg(extract(epoch FROM processed_at - timestamp)) AS delay
                           FROM robot_analytics WHERE timestamp > %s::timestamptz - interval '1 minute'""", (latest,))
     return {"latest_reading": latest, "events_per_second": raw["n"] / 60,
-            "seconds_to_raw_table": raw["delay"], "seconds_to_derived_table": derived["delay"]}
+            "seconds_to_raw_table": raw["delay"], "seconds_to_derived_table": derived["delay"],
+            "dead_letters_24h": dead}
 
 
 def real_robot(db):

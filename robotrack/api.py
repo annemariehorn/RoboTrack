@@ -192,6 +192,8 @@ class Pipeline(BaseModel):
     events_per_second: float
     seconds_to_raw_table: float | None
     seconds_to_derived_table: float | None
+    dead_letters_24h: int = Field(description="Messages set aside in the last 24 hours because they could never "
+                                              "be processed (normally 0)")
 
 
 class RealCycle(BaseModel):

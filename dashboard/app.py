@@ -254,12 +254,13 @@ st.markdown(f"""
 .rt-flow .s {{fill: {MUTED}; font-size: 11.5px;}}
 .rt-flow .wire {{fill: none; stroke: #34342F; stroke-width: 2;}}
 .rt-flow .dot {{fill: {ACCENT};}}
-.rt-pipe-stats {{display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 6px;}}
+.rt-pipe-stats {{display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 6px;}}
 .rt-pipe-stats div {{background: {CARD}; border: 1px solid {LINE}; border-radius: 14px; padding: 12px 14px;}}
 .rt-pipe-stats span {{display: block; color: {MUTED}; font-size: .74rem;}}
 .rt-pipe-stats b {{color: {TEXT}; font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums;}}
 @media (max-width: 1100px) {{
   .rt-hero-copy {{max-width: 520px;}}
+  .rt-pipe-stats {{grid-template-columns: repeat(2, minmax(0, 1fr));}}
   .rt-pin, .rt-call {{display: none;}}
 }}
 @media (max-width: 720px) {{
@@ -919,7 +920,8 @@ def real_robot():
 
 
 CHECK_NAMES = {"completeness": "completeness", "longest_gap": "gaps", "impossible_values": "impossible values",
-               "duplicates": "duplicates", "analytics_coverage": "analytics coverage", "consumer_lag": "consumer lag"}
+               "duplicates": "duplicates", "analytics_coverage": "analytics coverage", "consumer_lag": "consumer lag",
+               "dead_letters": "dead letters"}
 
 
 def nightly_checks():
@@ -1017,6 +1019,7 @@ def pipeline_stats():
   <div><span>Throughput</span><b>{data["events_per_second"]:.1f} events/s</b></div>
   <div><span>Robot → raw table</span><b>{seconds(data["seconds_to_raw_table"])}</b></div>
   <div><span>Robot → derived table</span><b>{seconds(data["seconds_to_derived_table"])}</b></div>
+  <div><span>Dead letters, 24 h</span><b>{data.get("dead_letters_24h", 0):,}</b></div>
 </div>""", unsafe_allow_html=True)
 
 

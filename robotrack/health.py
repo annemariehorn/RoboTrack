@@ -132,6 +132,8 @@ def quality_checks(db, start, end):
                                                                        ORDER BY timestamp)) AS gap
             FROM robot_telemetry WHERE timestamp >= %s AND timestamp < %s) g
     """, (start, end)).fetchone()["seconds"]
+    dead = db.execute("""SELECT count(*) AS n, string_agg(DISTINCT consumer_group, ', ') AS groups
+                         FROM dead_letters WHERE failed_at >= %s AND failed_at < %s""", (start, end)).fetchone()
     readings = t["readings"]
     coverage = readings / expected
     analysed_share = analysed / readings if readings else 0
@@ -146,6 +148,8 @@ def quality_checks(db, start, end):
          f"{t['duplicates']:,} readings stored more than once"),
         ("analytics_coverage", grade(analysed_share, lambda v: v >= 0.999, lambda v: v >= 0.99), analysed_share,
          f"{analysed:,} of {readings:,} readings analysed"),
+        ("dead_letters", grade(dead["n"], lambda v: v == 0, lambda v: True), dead["n"],
+         f"{dead['n']:,} messages set aside" + (f" ({dead['groups'].replace('robotrack-', '')})" if dead["n"] else "")),
     ]
 
 

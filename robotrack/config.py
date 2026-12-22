@@ -3,6 +3,7 @@ import os
 
 TOPIC = "robot-telemetry"
 ALERTS_TOPIC = "robot-alerts"
+DEAD_LETTER_TOPIC = "robot-dead-letters"   # messages a consumer could never process (robotrack/consumer.py)
 BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
 STORAGE_GROUP = "robotrack-storage-v1"
 ANALYTICS_GROUP = "robotrack-analytics-v1"

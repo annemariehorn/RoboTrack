@@ -75,7 +75,9 @@ services:
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists
         --topic robot-alerts --partitions 4 --replication-factor 1 &&
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists
-        --topic real-robot-cycles --partitions 1 --replication-factor 1
+        --topic real-robot-cycles --partitions 1 --replication-factor 1 &&
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists
+        --topic robot-dead-letters --partitions 1 --replication-factor 1 --config retention.ms=1209600000
   postgres:
     image: postgres:16
     restart: unless-stopped
