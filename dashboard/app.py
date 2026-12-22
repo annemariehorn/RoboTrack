@@ -79,7 +79,6 @@ st.markdown(f"""
   border-radius: 22px; padding: 22px 24px 24px; margin-bottom: 18px;}}
 .rt-panel-title {{font-size: 1.18rem; font-weight: 700; color: {TEXT}; margin: 0;}}
 .rt-section {{font-size: .92rem; font-weight: 600; color: #D8D8D0; margin: 4px 0 2px;}}
-.rt-sub {{font-size: .8rem; color: {MUTED};}}
 
 /* KPI cards */
 [data-testid="stMetric"] {{background: linear-gradient(150deg, #2A2910 0%, #1B1A0D 100%);
@@ -651,9 +650,6 @@ def visuals(robot, joint, minutes):
 
     st.markdown('<p class="rt-section" style="margin-top:14px">Anomaly detection and diagnosis</p>',
                 unsafe_allow_html=True)
-    st.markdown('<p class="rt-sub">Two detectors check every reading: a vibration forecast with a cumulative score, '
-                'and an ML classifier that recognises four fault types from vibration, torque and temperature. '
-                'Either one opens an alert.</p>', unsafe_allow_html=True)
     if d.empty:
         st.markdown('<div class="rt-banner idle">Waiting for analytics consumer results.</div>',
                     unsafe_allow_html=True)
@@ -863,7 +859,7 @@ def nightly_checks():
             df["day"] = pd.to_datetime(df["day"]).dt.date
     if not checks.empty:
         checks = checks.sort_values("check_name")
-    with card("nightly", "Nightly checks, last 7 days", "scored at 00:30 UTC"):
+    with card("nightly", "Nightly checks, last 7 days"):
         if days.empty:
             st.markdown('<div class="rt-empty">The first nightly report appears after 00:30 UTC.</div>',
                         unsafe_allow_html=True)
@@ -959,9 +955,8 @@ section_bar()
 overview()
 
 with st.container(key="panel_maint"):
-    st.markdown('<span id="maintenance" class="rt-anchor"></span><p class="rt-panel-title">Maintenance</p>'
-                '<p class="rt-sub">Opened automatically when a joint shows a fault. Select one to inspect the '
-                'joint.</p>', unsafe_allow_html=True)
+    st.markdown('<span id="maintenance" class="rt-anchor"></span><p class="rt-panel-title">Maintenance</p>',
+                unsafe_allow_html=True)
     maintenance()
 
 with st.container(key="panel_viz"):
@@ -976,9 +971,7 @@ with st.container(key="panel_viz"):
     visuals(selected("f_robot", "ROBOT-03"), selected("f_joint", "J2"), selected("f_minutes", 5))
 
 with st.container(key="panel_pipe"):
-    st.markdown('<span id="pipeline" class="rt-anchor"></span><p class="rt-panel-title">How the data moves</p>'
-                '<p class="rt-sub">Storage and analytics read the same Kafka topic independently; alerts travel '
-                'on a second topic to the maintenance consumer.</p>',
+    st.markdown('<span id="pipeline" class="rt-anchor"></span><p class="rt-panel-title">How the data moves</p>',
                 unsafe_allow_html=True)
     pipeline_stats()
 
