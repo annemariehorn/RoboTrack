@@ -22,7 +22,8 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     interval = float(os.getenv("EVENT_INTERVAL_SECONDS", "2"))
-    simulator = Simulator(int(os.getenv("SIMULATION_SEED", "706")), interval)
+    robots = int(os.environ["ROBOT_COUNT"]) if os.getenv("ROBOT_COUNT") else None   # scale tests only
+    simulator = Simulator(int(os.getenv("SIMULATION_SEED", "706")), interval, robots)
     producer = Producer({
         "bootstrap.servers": BOOTSTRAP,
         "enable.idempotence": True,

@@ -14,6 +14,8 @@ x-env: &app-env
   # The services create the API's read-only database user with this password.
   POSTGRES_READER_PASSWORD: ${POSTGRES_READER_PASSWORD:?Add a unique POSTGRES_READER_PASSWORD to .env}
   EVENT_INTERVAL_SECONDS: ${EVENT_INTERVAL_SECONDS:-2}
+  # Scale tests only (scripts/scale_test.py): simulate this many robots instead of the standard four.
+  ROBOT_COUNT: ${ROBOT_COUNT:-}
   SIMULATION_SEED: ${SIMULATION_SEED:-706}
   RETENTION_DAYS: ${RETENTION_DAYS:-14}
   # The classifier scores one reading at a time; extra OpenMP threads would only spin and waste CPU.

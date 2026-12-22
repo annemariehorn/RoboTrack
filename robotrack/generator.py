@@ -30,6 +30,14 @@ MEAN_FAULT_INTERVAL = 300        # seconds between fault onsets across the fleet
 MIN_FAULT_GAP = 60
 
 
+def fleet(count=None):
+    """The robots to simulate: the four named ones, or `count` robots (scale tests) that reuse their tasks."""
+    if count is None:
+        return list(ROBOTS.items())
+    tasks = list(ROBOTS.values())
+    return [(f"ROBOT-{i + 1:02d}", tasks[i % len(tasks)]) for i in range(count)]
+
+
 @dataclass(frozen=True)
 class Telemetry:
     event_id: str
@@ -64,9 +72,10 @@ class Fault:
 
 
 class Simulator:
-    def __init__(self, seed: int = 706, interval: float = 2.0):
+    def __init__(self, seed: int = 706, interval: float = 2.0, robots: int | None = None):
         if interval <= 0:
             raise ValueError("interval must be positive")
+        self.robots = fleet(robots)
         self.random = Random(seed)
         self.schedule = Random(seed * 7919 + 17)  # separate stream: fault timing never shifts sensor noise
         self.interval = interval
@@ -81,7 +90,7 @@ class Simulator:
         """Begin a random fault on a random healthy joint at random intervals (deterministic per seed)."""
         if self.index < self.next_fault:
             return
-        healthy = [(r, j) for r in ROBOTS for j in JOINTS if (r, j) not in self.faults]
+        healthy = [(r, j) for r, _ in self.robots for j in JOINTS if (r, j) not in self.faults]
         key = self.schedule.choice(healthy)
         kind = self.schedule.choice(list(FAULTS))
         low, high = FAULTS[kind]
@@ -91,19 +100,20 @@ class Simulator:
         self.next_fault = self.index + round(gap / self.interval)
 
     def batch(self, timestamp=None):
-        """Yield one synchronized observation per each of the 24 joints."""
+        """Yield one synchronized observation per joint (24 for the standard four-robot fleet)."""
         timestamp = timestamp or datetime.now(timezone.utc)
         t = self.index * self.interval
         self.faults = {k: f for k, f in self.faults.items() if f.progress(self.index) < 1}
         self._start_faults()
-        for r, (robot, task) in enumerate(ROBOTS.items()):
+        for r, (robot, task) in enumerate(self.robots):
+            kind = r % len(TASK_LOAD)   # extra robots in a scale test repeat the four tasks' motion and load
             for j, joint in enumerate(JOINTS):
                 key = (robot, joint)
-                omega = 2 * pi / (18 + 3 * r)
+                omega = 2 * pi / (18 + 3 * kind)
                 phase = omega * t + 0.55 * j + r
                 position = AMPLITUDE[j] * sin(phase)
                 velocity = AMPLITUDE[j] * omega * cos(phase)
-                load = TASK_LOAD[r] * (0.48 + 0.28 * abs(sin(phase + 0.4)))
+                load = TASK_LOAD[kind] * (0.48 + 0.28 * abs(sin(phase + 0.4)))
                 torque = RATED_TORQUE[j] * load
                 torque = max(0, torque + self.random.gauss(0, RATED_TORQUE[j] * 0.012))
                 power = 8 + torque * abs(radians(velocity)) / 0.86

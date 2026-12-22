@@ -1,0 +1,58 @@
+name: Scale test
+# Steps the simulated fleet from 4 to 400 robots and measures where the pipeline stops keeping up
+# (scripts/scale_test.py). Runs on demand and whenever the scale test itself changes; it never touches the
+# deployed server. ARM, like the server, but a 4-vCPU runner is faster than its single core.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [scripts/scale_test.py, .github/workflows/scale-test.yml]
+jobs:
+  scale:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ephemeral secrets; real-robot replay off (it isn't part of the scaled path)
+        run: |
+          echo "POSTGRES_PASSWORD=$(openssl rand -hex 18)" > .env
+          echo "POSTGRES_READER_PASSWORD=$(openssl rand -hex 18)" >> .env
+          echo "PREFECT_API_AUTH_STRING=robotrack:$(openssl rand -hex 18)" >> .env
+          echo "REAL_DATA_SOURCE=off" >> .env
+      - run: docker compose up -d --build
+      - name: Wait until analytics is writing results
+        run: |
+          for i in $(seq 1 60); do
+            n=$(docker compose exec -T postgres psql -U robotrack -d robotrack -tAc "SELECT count(*) FROM robot_analytics" 2>/dev/null || echo 0)
+            [ "${n:-0}" -gt 200 ] && break
+            sleep 5
+          done
+          echo "analytics rows: $n"
+      - run: python3 -m scripts.scale_test
+      - name: Summary
+        if: always()
+        run: |
+          [ -f docs/scale-test-results.json ] || exit 0
+          python3 - >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          import json
+          r = json.load(open("docs/scale-test-results.json"))
+          print(f"Machine: {r['machine']}\n")
+          print("| Robots | Analytics consumers | Produced /s | Storage /s | Analytics /s | Analytics backlog | Analytics p95 | Verdict |")
+          print("|---:|---:|---:|---:|---:|---:|---:|---|")
+          for l in r["levels"]:
+              s, a = l["groups"]["storage"], l["groups"]["analytics"]
+              p95 = "–" if a["p95_seconds"] is None else f"{a['p95_seconds']:.1f} s"
+              verdict = "keeps up" if l["passed"] else "recovering" if l["recovering"] else "falls behind"
+              print(f"| {l['robots']} | {l['analytics_instances']} | {l['produced_per_s']:.0f} | {s['consumed_per_s']:.0f} | "
+                    f"{a['consumed_per_s']:.0f} | {a['lag_start']:,} → {a['lag_end']:,} | {p95} | {verdict} |")
+          EOF
+      - if: always()
+        run: docker compose logs --tail=200 producer storage analytics maintenance > scale-test-logs.txt 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scale-test-results
+          path: |
+            docs/scale-test-results.json
+            scale-test-logs.txt
+          if-no-files-found: ignore
