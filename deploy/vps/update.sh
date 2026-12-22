@@ -19,7 +19,7 @@ deploy_scope() {
       docs/model-evaluation.json) [ "$scope" = none ] && scope=dashboard ;;
       *.md|docs/*|tests/*|.github/*|deploy/vps/update.sh|deploy/vps/setup.sh|.env.example|requirements-dev.txt) ;;
       # Offline tools, run by hand; the running services never import them.
-      scripts/train_classifier.py|scripts/evaluate.py|scripts/fault_signatures.py|scripts/real_robot_study.py|scripts/scale_test.py) ;;
+      scripts/train_classifier.py|scripts/evaluate.py|scripts/fault_signatures.py|scripts/real_robot_study.py|scripts/scale_test.py|scripts/uptime_check.py) ;;
       dashboard/*|.streamlit/*|scripts/brand_streamlit.py|scripts/check_dashboard.py) [ "$scope" = none ] && scope=dashboard ;;
       *) echo all; return ;;
     esac

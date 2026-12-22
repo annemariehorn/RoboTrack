@@ -1,0 +1,54 @@
+name: Uptime check
+# Checks the live site from outside every few minutes (scripts/uptime_check.py). When the site is down or no new
+# readings arrive, it opens one GitHub issue, which GitHub emails to the owner, and closes it when the site
+# recovers. The run itself stays green during an outage, so GitHub doesn't also email a failed run every 5 minutes.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SITE_URL: ${{ vars.SITE_URL || 'https://robotrack.annemariehorn.com' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the site
+        id: check
+        run: |
+          if python3 -m scripts.uptime_check --url "$SITE_URL" > problems.txt; then up=true; else up=false; fi
+          echo "up=$up" >> "$GITHUB_OUTPUT"
+          cat problems.txt
+      - name: Open or close the outage issue
+        env:
+          UP: ${{ steps.check.outputs.up }}
+        run: |
+          gh label create site-down --color B60205 --description "Opened and closed by the uptime check" --force
+          open=$(gh issue list --label site-down --state open --json number --jq '.[0].number // empty')
+          now=$(date -u '+%Y-%m-%d %H:%M UTC')
+          if [ "$UP" = false ] && [ -z "$open" ]; then
+            {
+              echo "@annemariehorn the uptime check found a problem at $now:"
+              echo
+              sed 's/^/- /' problems.txt
+              echo
+              echo "Check run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+              echo "This issue closes by itself when the site is back."
+            } > body.md
+            gh issue create --title "Live site down: $(head -1 problems.txt | cut -c1-90)" --label site-down --body-file body.md
+          elif [ "$UP" = true ] && [ -n "$open" ]; then
+            opened=$(gh issue view "$open" --json createdAt --jq .createdAt)
+            minutes=$(( ($(date -u +%s) - $(date -u -d "$opened" +%s)) / 60 ))
+            gh issue close "$open" --comment "Back up at $now, about $minutes minutes after this issue opened."
+          elif [ "$UP" = false ]; then
+            echo "Still down; issue #$open is already open."
+          fi

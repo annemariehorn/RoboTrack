@@ -21,6 +21,7 @@ def scope(*paths):
     (["scripts/fault_signatures.py", "docs/fault-signatures.json"], "none"),
     (["scripts/real_robot_study.py", "docs/real-robot-results.json", "requirements-dev.txt"], "none"),
     (["scripts/scale_test.py", ".github/workflows/scale-test.yml", "docs/scale-test.md"], "none"),
+    (["scripts/uptime_check.py", ".github/workflows/uptime.yml"], "none"),
     (["scripts/evaluate.py", "robotrack/models/fault_classifier.joblib"], "all"),
     (["dashboard/app.py", "README.md"], "dashboard"),
     (["robotrack/api.py"], "all"),
