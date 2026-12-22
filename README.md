@@ -7,9 +7,17 @@
 
 *Lubrication loss on ROBOT-04's elbow: the vibration model's score stays flat, the classifier catches it, and a work order names the cause.*
 
-RoboTrack is an end-to-end data engineering project, first built for IDS 706 at Duke University. It models joint-level telemetry from four industrial robotic arms, streams each measurement through Apache Kafka, stores raw and derived measurements in PostgreSQL, detects and diagnoses faults with a statistical model and a machine-learning classifier, opens maintenance work orders, and serves it all live through a public read-only API and a Streamlit dashboard.
+## Executive summary
 
-The engineering use case is condition monitoring: an engineer can see how joint motion, mechanical load, temperature and vibration evolve, and is told when a joint develops a fault and what to do about it. The live readings are synthetic; an [offline study](docs/real-robot-data.md) tests the same detection approach on a real robot arm. This is a demonstration, not a certified safety or maintenance system.
+**Problem.** Industrial robot joints usually show wear before they fail, but "normal" vibration shifts with speed and load, so fixed alarm limits either miss early wear or raise false alarms.
+
+**What RoboTrack does.** It monitors 24 joints on four simulated six-axis robots, reading each one every two seconds. The readings stream through Apache Kafka to independent services. One stores them. Another scores them with two detectors: a load-adjusted vibration forecast with a cumulative score, and a machine-learning classifier that recognises four fault types. A third opens maintenance work orders naming the likely cause and the action to take. A public read-only API and a live dashboard show the fleet, the work orders and any joint in detail.
+
+**Results.** On a 24-hour held-out simulation, 262 of 264 faults opened a work order, 261 of them with the right cause, a median of 12 seconds after the fault began, with 5 false work orders a day. The live system matched this on its first full day after a fix found by its own nightly checks: 270 of 272 faults caught, all with the right cause, 12 seconds median. In an [offline study on real robot data](docs/real-robot-data.md) (voraus-AD), the same approach, re-baselined with confirmed-normal cycles, caught 69% of faulty cycles at a 2.4% false-alarm rate (AUROC 0.957).
+
+**How it's built.** Kafka (two topics), PostgreSQL 16, scikit-learn, FastAPI, Streamlit and Prefect, all in one Docker Compose file. GitHub Actions runs the unit tests and the whole stack on x86 and ARM before anything deploys. A single-core, 4 GB Oracle Cloud server pulls each tested commit and serves the site over HTTPS through Caddy. A nightly Prefect flow scores the live system and checks the day's data.
+
+**Limits.** The live data is simulated, and the system runs on one Kafka broker and one database. It is a demonstration, not a certified safety or maintenance system. RoboTrack was first built for IDS 706 at Duke University.
 
 ## The story
 
