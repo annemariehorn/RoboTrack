@@ -1056,5 +1056,5 @@ with st.container(key="panel_pipe"):
                 unsafe_allow_html=True)
     pipeline_stats()
 
-st.markdown(f"""<div class="rt-footer">Simulated data · not a validated safety or maintenance system ·
+st.markdown(f"""<div class="rt-footer">Simulated fleet and recorded real-robot data · not a validated safety or maintenance system ·
 <a href="{REPO_URL}" target="_blank" rel="noopener">GitHub</a></div>""", unsafe_allow_html=True)
