@@ -61,7 +61,7 @@ Open https://robotrack.annemariehorn.com. The HTTPS certificate is issued automa
 
 ## Day-to-day
 
-- **Deploying changes:** push to `main`. After GitHub Actions passes, the server picks up the commit within 5 minutes. Nothing else to do.
+- **Deploying changes:** push to `main`. After GitHub Actions passes, the server picks up the commit within 5 minutes. Nothing else to do. If the HTTPS proxy's config (`deploy/vps/Caddyfile`) changed, the deploy script restarts just the proxy, since Caddy only reads its config at startup.
 - **Force a redeploy:** on the server, `sudo /opt/robotrack/deploy/vps/update.sh --force` (restarts every service; normal deploys restart only what changed)
 - **See what is running:** `cd /opt/robotrack && sudo docker compose -f docker-compose.yml -f deploy/vps/compose.vps.yml ps`
 - **Read logs:** add `logs --tail=100 producer` (or `storage`, `analytics`, `retention`, `api`, `flows`, `caddy`) to the same command.

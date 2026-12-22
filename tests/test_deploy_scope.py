@@ -64,3 +64,29 @@ def test_older_settings_file_gets_a_read_only_database_password_once(tmp_path):
     lines = [l for l in first.splitlines() if l.startswith("POSTGRES_READER_PASSWORD=")]
     assert len(lines) == 1 and len(lines[0]) == len("POSTGRES_READER_PASSWORD=") + 36
     assert run_ensure_secrets(first, tmp_path) == first
+
+
+def run_sync_proxy(tmp_path, running, live_config):
+    """Run sync_proxy with a stand-in for docker that records what it was asked to do."""
+    body = SCRIPT.read_text()
+    start = body.index("sync_proxy() {")
+    end = body.index("\n}\n", start) + 3
+    (tmp_path / "deploy" / "vps").mkdir(parents=True)
+    (tmp_path / "deploy" / "vps" / "Caddyfile").write_text("new config\n")
+    fake = f'''docker() {{
+  case "$*" in
+    *" ps -q caddy") [ "{running}" = yes ] && echo abc123 ;;
+    *" exec -T caddy cat /etc/caddy/Caddyfile") printf '%b' "{live_config}" ;;
+    *" up -d --force-recreate --no-deps caddy") echo RECREATED ;;
+  esac
+}}
+'''
+    out = subprocess.run(["bash", "-c", fake + body[start:end] + "\nsync_proxy"], cwd=tmp_path, check=True,
+                         capture_output=True, text=True)
+    return out.stdout
+
+
+def test_caddy_is_recreated_only_when_its_running_config_is_stale(tmp_path):
+    assert "RECREATED" in run_sync_proxy(tmp_path / "a", "yes", "old config\\n")
+    assert run_sync_proxy(tmp_path / "b", "yes", "new config\\n") == ""
+    assert run_sync_proxy(tmp_path / "c", "no", "old config\\n") == ""      # no proxy (e.g. local Compose)

@@ -43,10 +43,23 @@ ensure_secrets() {
   fi
 }
 
+# Caddy reads its config only when its container starts, and the container keeps the file it started with even
+# after git replaces it. If the config Caddy is running differs from the repository's, recreate just Caddy;
+# the pipeline keeps running. Checked on every run, so it also catches up after a missed restart.
+sync_proxy() {
+  local compose=(docker compose -f docker-compose.yml -f deploy/vps/compose.vps.yml)
+  [ -n "$("${compose[@]}" ps -q caddy 2>/dev/null)" ] || return 0
+  if ! "${compose[@]}" exec -T caddy cat /etc/caddy/Caddyfile 2>/dev/null | cmp -s - deploy/vps/Caddyfile; then
+    "${compose[@]}" up -d --force-recreate --no-deps caddy
+    echo "Restarted Caddy with the updated Caddyfile"
+  fi
+}
+
 main() {
   set -euo pipefail
   cd "$(dirname "$0")/../.."
   ensure_secrets
+  sync_proxy
   local repo api sha current
   repo=$(git remote get-url origin | sed -E 's#(https://github.com/|git@github.com:)##; s#\.git$##')
   api="https://api.github.com/repos/$repo/actions/workflows/ci.yml/runs?branch=main&status=success&per_page=1"
@@ -78,6 +91,7 @@ main() {
     dashboard) "${compose[@]}" up -d --build --no-deps dashboard ;;
     *) "${compose[@]}" up -d --build --remove-orphans ;;
   esac
+  sync_proxy
   docker image prune -f > /dev/null
   echo "Deployed $sha"
 }
