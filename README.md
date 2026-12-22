@@ -263,7 +263,7 @@ The vibration model answers "is something wrong?" but not "what?", and it cannot
 
 ### Evaluation
 
-`python -m scripts.evaluate` replays 10 simulated hours on five seeds (911–915) that were used for neither training nor tuning, through exactly the code the live consumers run. It then runs a sixth held-out seed (916) for 24 hours, to catch problems that only build up over time. Both take about 15 minutes, and the results are stored in [docs/model-evaluation.json](docs/model-evaluation.json).
+`python -m scripts.evaluate` replays 10 simulated hours on five seeds (911–915) that were used for neither training nor tuning, through exactly the code the live consumers run. It then runs a sixth held-out seed (916) for 24 hours, to catch problems that only build up over time. Both take about 12 minutes, and the results are stored in [docs/model-evaluation.json](docs/model-evaluation.json).
 
 **The alert system as the maintenance team sees it** (vibration model + classifier → work orders):
 
@@ -344,7 +344,7 @@ python -m pytest -q
 python -m scripts.evaluate
 ```
 
-The tests cover schema/identity, physics-inspired power consistency, simulated stream duration, random fault scheduling, rolling results, warm-up, sustained drift detection, exclusion of ground-truth labels from forecasts and classifier features, the alert state machine, work-order rules including redelivered messages, the saved model, a held-out simulation, and which services a deploy restarts. GitHub Actions additionally runs a real Docker Compose integration test and checks that both tables and joined event counts grow for at least five minutes.
+The tests cover schema/identity, physics-inspired power consistency, simulated stream duration, random fault scheduling, rolling results, warm-up, sustained drift detection, the vibration baseline recovering after a fault, exclusion of ground-truth labels from forecasts and classifier features, the alert state machine, work-order rules including redelivered messages, the saved model, a held-out simulation, and which services a deploy restarts. GitHub Actions additionally runs a real Docker Compose integration test and checks that both tables and joined event counts grow for at least five minutes.
 
 ### Recorded end-to-end run (December 5, 2026)
 

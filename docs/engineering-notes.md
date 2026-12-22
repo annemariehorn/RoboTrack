@@ -77,7 +77,7 @@ The vibration model only updated a joint's learned vibration level from readings
 
 Faults only add vibration, so the fix is to refuse only readings above the forecast. With it, no joint got stuck over 24 hours. For faults after the first 2 hours of three long runs (seeds 911 and 912 for 24 hours, the live seed 706 for 48 hours), the right cause rose from 92–98% to 99–100% and the median time to a work order fell from 14–20 seconds to 8–16 seconds. False work orders were about the same: 6 before and 7 after, in 96 hours. The standard 2-hour test opened the same work orders as before, with the same causes and timing.
 
-The evaluation now also runs a held-out seed for 24 hours and reports faults after the first 2 hours separately. The live nightly report is what caught this, which is the reason for having one.
+The evaluation now also runs a held-out seed for 24 hours and reports faults after the first 2 hours separately. The live nightly report is what caught this, which is the reason for having one. The first full day live with the fix (December 21) matched the 24-hour test: 270 of 272 faults caught, all 270 with the right cause, and a median of 12 seconds to a work order.
 
 ## From diagnosis to action
 
