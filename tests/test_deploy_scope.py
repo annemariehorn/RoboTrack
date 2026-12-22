@@ -22,6 +22,8 @@ def scope(*paths):
     (["scripts/real_robot_study.py", "docs/real-robot-results.json", "requirements-dev.txt"], "none"),
     (["scripts/evaluate.py", "robotrack/models/fault_classifier.joblib"], "all"),
     (["dashboard/app.py", "README.md"], "dashboard"),
+    (["robotrack/api.py"], "all"),
+    (["deploy/vps/Caddyfile"], "all"),
     (["docs/model-evaluation.json", "docs/engineering-notes.md"], "dashboard"),
     (["dashboard/robot_view/frontend/dist/index.html", ".streamlit/config.toml"], "dashboard"),
     (["dashboard/app.py", "robotrack/retention.py"], "all"),
@@ -55,3 +57,10 @@ def test_empty_prefect_credential_is_filled_in(tmp_path):
     out = run_ensure_secrets("POSTGRES_PASSWORD=abc\nPREFECT_API_AUTH_STRING=\n", tmp_path)
     lines = [l for l in out.splitlines() if l.startswith("PREFECT_API_AUTH_STRING=")]
     assert len(lines) == 1 and len(lines[0]) > 50
+
+
+def test_older_settings_file_gets_a_read_only_database_password_once(tmp_path):
+    first = run_ensure_secrets("POSTGRES_PASSWORD=abc\nPOSTGRES_READER_PASSWORD=\n", tmp_path)
+    lines = [l for l in first.splitlines() if l.startswith("POSTGRES_READER_PASSWORD=")]
+    assert len(lines) == 1 and len(lines[0]) == len("POSTGRES_READER_PASSWORD=") + 36
+    assert run_ensure_secrets(first, tmp_path) == first

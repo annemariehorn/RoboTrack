@@ -27,13 +27,19 @@ deploy_scope() {
   echo "$scope"
 }
 
-# Settings files created before a feature existed get its generated secret once (e.g. Prefect's credential).
+# Settings files created before a feature existed get its generated secret once
+# (Prefect's credential, the API's read-only database password).
 ensure_secrets() {
   [ -f .env ] || return 0
   if ! grep -q '^PREFECT_API_AUTH_STRING=.' .env; then
     sed -i '/^PREFECT_API_AUTH_STRING=/d' .env
     echo "PREFECT_API_AUTH_STRING=robotrack:$(openssl rand -hex 18)" >> .env
     echo "Added a generated Prefect credential to .env"
+  fi
+  if ! grep -q '^POSTGRES_READER_PASSWORD=.' .env; then
+    sed -i '/^POSTGRES_READER_PASSWORD=/d' .env
+    echo "POSTGRES_READER_PASSWORD=$(openssl rand -hex 18)" >> .env
+    echo "Added a generated read-only database password to .env"
   fi
 }
 
