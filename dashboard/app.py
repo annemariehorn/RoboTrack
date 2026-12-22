@@ -525,7 +525,7 @@ def overview():
                               "automatically, so this levels off after two weeks of running.")
                 b.metric(":material/precision_manufacturing: Active robots",
                          f"{fresh.robot_id.nunique()} / {len(ROBOTS)}",
-                         help="Robots that reported all joints in the last 15 seconds.")
+                         help="Robots with a new reading in the last 15 seconds.")
                 c.metric(":material/bolt: Fleet power", f"{power_now:,.0f} W",
                          delta=pct(power_now, power_before), delta_color="off",
                          help="Estimated electrical power of all 24 joints, from the latest readings.")

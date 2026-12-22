@@ -29,8 +29,16 @@ jobs:
           # The real-robot replay runs on a small synthetic stand-in in CI (no 1.1 GB download), 20x faster.
           echo "REAL_DATA_SOURCE=fixture" >> .env
           echo "REAL_DATA_SPEED=20" >> .env
-      - name: Public-server overlay is valid (HTTPS proxy only, no other public ports)
-        run: SITE_ADDRESS=robotrack.example.com docker compose -f docker-compose.yml -f deploy/vps/compose.vps.yml config -q
+      - name: Public-server overlay exposes only the HTTPS proxy (anything else listens on the server itself)
+        run: |
+          SITE_ADDRESS=robotrack.example.com docker compose -f docker-compose.yml -f deploy/vps/compose.vps.yml \
+            config --format json | python3 -c "
+          import json, sys
+          services = json.load(sys.stdin)['services']
+          public = sorted((name, str(p['published'])) for name, s in services.items() for p in s.get('ports', [])
+                          if p.get('host_ip', '') not in ('127.0.0.1', '::1'))
+          assert public == [('caddy', '443'), ('caddy', '80')], public
+          print('PASS: only the HTTPS proxy is public')"
       - run: docker compose up -d --build
       - run: docker compose exec -T analytics python -m scripts.verify_pipeline --seconds 305
       - run: docker compose exec -T dashboard python -m scripts.check_dashboard
