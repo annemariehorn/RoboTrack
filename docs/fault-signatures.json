@@ -77,53 +77,53 @@
   "permutation_importance_f1_macro": [
     {
       "feature": "cusum_score",
-      "drop": 0.2275,
-      "std": 0.0017
-    },
-    {
-      "feature": "torque_ratio",
-      "drop": 0.2215,
-      "std": 0.0022
+      "drop": 0.3019,
+      "std": 0.0021
     },
     {
       "feature": "reversal_excess",
-      "drop": 0.219,
+      "drop": 0.2227,
+      "std": 0.0029
+    },
+    {
+      "feature": "torque_ratio",
+      "drop": 0.2219,
       "std": 0.0027
     },
     {
       "feature": "temperature_slope",
-      "drop": 0.2087,
-      "std": 0.0009
+      "drop": 0.2058,
+      "std": 0.0012
     },
     {
       "feature": "residual_mean",
-      "drop": 0.0914,
-      "std": 0.0006
+      "drop": 0.1146,
+      "std": 0.0008
     },
     {
       "feature": "joint_number",
-      "drop": 0.049,
-      "std": 0.0009
-    },
-    {
-      "feature": "temperature_excess",
-      "drop": 0.026,
-      "std": 0.0007
-    },
-    {
-      "feature": "residual_recent",
-      "drop": 0.0121,
-      "std": 0.0009
+      "drop": 0.0443,
+      "std": 0.0012
     },
     {
       "feature": "vibration_cv",
-      "drop": 0.0077,
-      "std": 0.0005
+      "drop": 0.0334,
+      "std": 0.001
+    },
+    {
+      "feature": "temperature_excess",
+      "drop": 0.0272,
+      "std": 0.0002
+    },
+    {
+      "feature": "residual_recent",
+      "drop": 0.0078,
+      "std": 0.0009
     },
     {
       "feature": "residual_slope",
-      "drop": 0.0008,
-      "std": 0.0005
+      "drop": -0.0024,
+      "std": 0.0009
     }
   ]
 }

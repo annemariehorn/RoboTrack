@@ -301,13 +301,13 @@ The vibration model answers "is something wrong?" but not "what?", and it cannot
 
 | Fault | Faults | Caught by vibration model alone | Work order opened | Cause correct | Median time to work order |
 |---|---:|---:|---:|---:|---:|
-| Bearing wear | 26 | 25 | 26 | 26 | 21 s |
+| Bearing wear | 26 | 25 | 26 | 26 | 20 s |
 | Lubrication loss | 27 | 0 | 27 | 27 | 26 s |
 | Gear backlash | 36 | 36 | 36 | 36 | 4 s |
 | Overload | 35 | 35 | 35 | 35 | 2 s |
 | **All** | **124** | **96** | **124** | **124** | **8 s** |
 
-False work orders (opened when no fault was present): 2 in 10 hours, about 5 a day, against roughly 300 real faults a day at this simulation's accelerated rate.
+False work orders (opened when no fault was present): 1 in 10 hours, about 2 a day, against roughly 300 real faults a day at this simulation's accelerated rate.
 
 **Over a full day** (seed 916, 24 hours):
 
@@ -323,7 +323,7 @@ The 24-hour run was added after the live nightly report showed lower accuracy th
 | Metric | Result |
 |---|---:|
 | Classifier accuracy (5 classes) | 99.3% |
-| Classifier macro F1 | 0.886 |
+| Classifier macro F1 | 0.884 |
 | Vibration model precision / recall | 93.0% / 57.4% |
 | Vibration model false-positive rate | 0.08% |
 | Forecast MAE (normal readings) | 0.054 mm/s |

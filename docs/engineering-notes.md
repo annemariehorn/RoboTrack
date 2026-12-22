@@ -48,15 +48,15 @@ Permutation importance on the same data measures how much the classifier's macro
 
 | Feature | F1 drop |
 |---|---:|
-| CUSUM score | 0.23 |
-| Torque vs. learned normal | 0.22 |
+| CUSUM score | 0.30 |
 | Extra vibration at reversals | 0.22 |
+| Torque vs. learned normal | 0.22 |
 | Heating rate | 0.21 |
-| Vibration above prediction | 0.09 |
-| Joint number | 0.05 |
+| Vibration above prediction | 0.11 |
+| Joint number | 0.04 |
+| Vibration variability | 0.03 |
 | Temperature above learned normal | 0.03 |
 | Recent vibration above prediction | 0.01 |
-| Vibration variability | 0.01 |
 | Vibration trend | 0.00 |
 
 The top four line up with the physics, one feature for each fault: CUSUM for bearing wear, torque for overload, reversal impacts for backlash, and heating rate for lubrication loss. Features that carry the same information as another share credit, so a low score doesn't mean a feature is useless. For example, "temperature above normal" scores low because heating rate already says most of the same thing.
@@ -67,7 +67,7 @@ The torque and temperature baselines keep adapting so that each joint gets its o
 
 The fix: the baselines also stop learning while the motor heats up faster than a healthy joint does. The threshold is 0.02 °C per reading, about 0.6 °C per minute; a warm, healthy joint stays below 0.006. Lubrication loss and overload both heat the motor, and a heating rate needs no baseline of its own, so it can't be absorbed. The rule starts after a motor's first three minutes, so warming up from a start is still learned. Freezing whenever the classifier is suspicious would seem the obvious choice, but the classifier is trained on replays that run without a classifier, so its features would then differ between training and live use. The heating rate comes from the readings themselves, so they stay identical.
 
-On held-out seeds 911–913, the median torque excess during lubrication loss rose from +2% to +6% (90th percentile: +4% to +12%). Healthy readings and the other faults are unchanged, and the held-out evaluation opens exactly the same work orders as before. The current classifier was trained on the old features and relies on heating rate for this fault, so it doesn't use the stronger torque signal yet. Retraining it on the new features is the next step.
+On held-out seeds 911–913, the median torque excess during lubrication loss rose from +2% to +6% (90th percentile: +4% to +12%). Healthy readings and the other faults are unchanged. I then retrained the classifier on the corrected features, so training and live use see the same values. It catches lubrication loss no sooner (still a median of about 25 seconds): the alert opens in the fault's first seconds, before a creeping baseline has had time to drift. The fix matters for the rest of the fault, while the work order is open. On the held-out tests the retrained model opens the same work orders with one fewer false alarm.
 
 On real equipment I would also compare against a fixed reference recorded at commissioning, so that slow degradation over weeks can't be absorbed into "normal".
 

@@ -9,7 +9,7 @@
   "duration_per_seed_seconds": 7200,
   "classifier": {
     "trained_on": "seeds 1-10, 2 h each",
-    "trained": "2026-12-17",
+    "trained": "2026-12-22",
     "sklearn": "1.9.1"
   },
   "evaluated_events": 429000,
@@ -23,42 +23,42 @@
   "mae_mm_s": 0.06022751788093377,
   "normal_mae_mm_s": 0.05411609763835703,
   "classifier_readings": 424800,
-  "classifier_accuracy": 0.9927848399246705,
-  "classifier_macro_f1": 0.885792857031025,
+  "classifier_accuracy": 0.9925494350282486,
+  "classifier_macro_f1": 0.8842309831105035,
   "confusion_matrix": {
     "none": {
-      "none": 413884,
-      "bearing_wear": 1389,
-      "lubrication_loss": 1038,
-      "gear_backlash": 250,
-      "overload": 42
+      "none": 413774,
+      "bearing_wear": 1368,
+      "lubrication_loss": 1178,
+      "gear_backlash": 248,
+      "overload": 35
     },
     "bearing_wear": {
-      "none": 100,
-      "bearing_wear": 1939,
+      "none": 95,
+      "bearing_wear": 1944,
       "lubrication_loss": 1,
       "gear_backlash": 2,
       "overload": 1
     },
     "lubrication_loss": {
-      "none": 154,
-      "bearing_wear": 3,
-      "lubrication_loss": 2551,
+      "none": 150,
+      "bearing_wear": 2,
+      "lubrication_loss": 2557,
       "gear_backlash": 11,
-      "overload": 3
+      "overload": 2
     },
     "gear_backlash": {
-      "none": 23,
+      "none": 24,
       "bearing_wear": 5,
       "lubrication_loss": 34,
-      "gear_backlash": 2429,
+      "gear_backlash": 2428,
       "overload": 0
     },
     "overload": {
-      "none": 2,
+      "none": 3,
       "bearing_wear": 6,
       "lubrication_loss": 0,
-      "gear_backlash": 1,
+      "gear_backlash": 0,
       "overload": 932
     }
   },
@@ -69,15 +69,15 @@
   "work_orders_with_correct_cause": 124,
   "diagnosis_accuracy": 1.0,
   "median_seconds_to_work_order": 8.0,
-  "false_work_orders": 2,
-  "false_work_orders_per_day": 4.800000000000001,
+  "false_work_orders": 1,
+  "false_work_orders_per_day": 2.4000000000000004,
   "by_fault_type": {
     "bearing_wear": {
       "episodes": 26,
       "vibration_model_detected": 25,
       "work_order_opened": 26,
       "cause_correct": 26,
-      "median_seconds_to_work_order": 21.0
+      "median_seconds_to_work_order": 20.0
     },
     "lubrication_loss": {
       "episodes": 27,
@@ -108,7 +108,7 @@
     "duration_per_seed_seconds": 86400,
     "classifier": {
       "trained_on": "seeds 1-10, 2 h each",
-      "trained": "2026-12-17",
+      "trained": "2026-12-22",
       "sklearn": "1.9.1"
     },
     "evaluated_events": 1036200,
@@ -122,43 +122,43 @@
     "mae_mm_s": 0.060073375797956845,
     "normal_mae_mm_s": 0.05404361436823428,
     "classifier_readings": 1035360,
-    "classifier_accuracy": 0.9945497218358832,
-    "classifier_macro_f1": 0.9111374458319865,
+    "classifier_accuracy": 0.9946047751506722,
+    "classifier_macro_f1": 0.9127213008039293,
     "confusion_matrix": {
       "none": {
-        "none": 1012080,
-        "bearing_wear": 3173,
-        "lubrication_loss": 1347,
-        "gear_backlash": 340,
-        "overload": 56
+        "none": 1012120,
+        "bearing_wear": 3175,
+        "lubrication_loss": 1316,
+        "gear_backlash": 330,
+        "overload": 55
       },
       "bearing_wear": {
-        "none": 226,
-        "bearing_wear": 5811,
-        "lubrication_loss": 7,
-        "gear_backlash": 8,
+        "none": 234,
+        "bearing_wear": 5803,
+        "lubrication_loss": 6,
+        "gear_backlash": 9,
         "overload": 5
       },
       "lubrication_loss": {
-        "none": 270,
-        "bearing_wear": 36,
-        "lubrication_loss": 5574,
-        "gear_backlash": 28,
-        "overload": 5
-      },
-      "gear_backlash": {
-        "none": 66,
-        "bearing_wear": 18,
-        "lubrication_loss": 40,
-        "gear_backlash": 4498,
+        "none": 273,
+        "bearing_wear": 23,
+        "lubrication_loss": 5592,
+        "gear_backlash": 25,
         "overload": 0
       },
+      "gear_backlash": {
+        "none": 55,
+        "bearing_wear": 20,
+        "lubrication_loss": 47,
+        "gear_backlash": 4499,
+        "overload": 1
+      },
       "overload": {
-        "none": 4,
-        "bearing_wear": 9,
+        "none": 2,
+        "bearing_wear": 10,
         "lubrication_loss": 0,
-        "gear_backlash": 5,
-        "overload": 1754
+        "gear_backlash": 0,
+        "overload": 1760
       }
     },
     "fault_episodes": 264,
