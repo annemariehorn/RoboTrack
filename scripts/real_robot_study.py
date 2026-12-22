@@ -27,150 +27,24 @@ Writes docs/real-robot-results.json.
 """
 import argparse
 import json
-import urllib.request
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from sklearn.covariance import LedoitWolf
 from sklearn.ensemble import IsolationForest
 from sklearn.metrics import roc_auc_score
-from sklearn.model_selection import KFold
 
-URL = "https://media.vorausrobotik.com/voraus-ad-dataset-100hz.parquet"
-SIZE = 1_115_942_833                      # bytes, as served on 2026-12-20
+from robotrack.voraus import (FAULTS, NORMAL, SESSIONS, TRAIN_VARIANT, URL, download, fit_and_score, mahalanobis,
+                              scaler, split, summarise, upfront_columns)
+
 # Kept outside the repository, so it can never be committed or copied into a Docker image
 DATA = Path.home() / ".cache" / "robotrack" / "voraus" / "voraus-ad-dataset-100hz.parquet"
 OUT = Path("docs/real-robot-results.json")
 
-TRAIN_VARIANT = 72                        # PRE_A: normal cycles recorded before any faults (official training set)
-SESSIONS = {73: "PRE_B", 74: "BETWEEN_A", 75: "BETWEEN_B", 76: "BETWEEN_C"}  # later normal sessions
-FAULTS = {0: "Axis friction", 1: "Extra axis weight", 2: "Collision: foam", 3: "Collision: cable",
-          4: "Collision: carton", 5: "Misgrip (gripper off)", 6: "Losing the can", 7: "Can weight varies",
-          8: "Cable tied to arm", 9: "Invalid grip position", 10: "Motor miscommutation", 11: "Unstable platform"}
-NORMAL = 12
 # Joint that each variant affects, from the variant names in the authors' code (A1_A ... A6_MEDIUM)
 FAULT_JOINT = {0: dict(zip(range(14), [1, 1, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 6, 6])),
                10: {62: 1, 63: 1, 64: 2, 65: 3, 66: 4, 67: 5, 68: 6}}
-MOVING = 0.05                             # rad/s: a joint counts as moving above this speed
 STABLE_LIMIT = 1.5                        # max median shift (in typical spreads) for a drift-stable summary
-JOINT_SIGNALS = ["motor_torque", "torque_sensor_a", "computed_torque", "joint_velocity", "power_motor_el",
-                 "power_motor_mech", "motor_id", "target_position", "joint_position"]
-UPFRONT = ("effort", "unexplained", "drive_friction", "elec_loss", "id_current", "vibration", "tracking_err")
-ADDED_LATER = ("unexplained_signed", "unexplained_peak", "impact", "tracking_peak")
-
-
-def download(path=DATA):
-    """Download (resuming if partial) and verify the dataset file."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    have = path.stat().st_size if path.exists() else 0
-    if have != SIZE:
-        req = urllib.request.Request(URL, headers={"Range": f"bytes={have}-"} if have else {})
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            # Append only if the server really resumed (206); otherwise it sent the whole file, so start over
-            with open(path, "ab" if have and resp.status == 206 else "wb") as f:
-                while chunk := resp.read(1 << 22):
-                    f.write(chunk)
-    with open(path, "rb") as f:
-        head = f.read(4)
-        f.seek(-4, 2)
-        tail = f.read(4)
-    if path.stat().st_size != SIZE or head != b"PAR1" or tail != b"PAR1":
-        raise SystemExit(f"{path} is incomplete or damaged: delete it and run again")
-    return path
-
-
-def cycle_bounds(ids):
-    """Start index and length of each cycle; rows of one cycle must be contiguous."""
-    starts = np.flatnonzero(np.r_[True, ids[1:] != ids[:-1]])
-    if len(starts) != len(np.unique(ids)):
-        raise ValueError("cycle rows are not contiguous")
-    return starts, np.diff(np.r_[starts, len(ids)])
-
-
-def cycle_mean(x, starts, counts, mask=None):
-    if mask is None:
-        return np.add.reduceat(x, starts) / counts
-    total = np.add.reduceat(np.where(mask, x, 0.0), starts)
-    return total / np.maximum(np.add.reduceat(mask.astype(float), starts), 1)
-
-
-def cycle_std(x, starts, counts):
-    m = np.add.reduceat(x, starts) / counts
-    return np.sqrt(np.maximum(np.add.reduceat(x * x, starts) / counts - m * m, 0))
-
-
-def joint_summaries(a, starts, counts):
-    """Per-cycle summaries for one joint; `a` maps JOINT_SIGNALS names to 1-D arrays."""
-    v = a["joint_velocity"]
-    resid = a["torque_sensor_a"] - a["computed_torque"]
-    out = {
-        # how hard the motor works
-        "effort": cycle_mean(np.abs(a["motor_torque"]), starts, counts),
-        # joint torque the dynamics model doesn't explain: outside forces such as collisions or extra mass
-        "unexplained": cycle_mean(np.abs(resid), starts, counts),
-        # motor torque minus delivered joint torque, signed with the motion: friction-like losses in the drive
-        "drive_friction": cycle_mean((a["motor_torque"] - a["torque_sensor_a"]) * np.sign(v), starts, counts,
-                                     np.abs(v) > MOVING),
-        # electrical power turned into heat instead of motion
-        "elec_loss": cycle_mean(a["power_motor_el"] - a["power_motor_mech"], starts, counts),
-        # field-axis current, ideally near zero; commutation errors raise it
-        "id_current": cycle_mean(np.abs(a["motor_id"]), starts, counts),
-        # fast fluctuation of joint torque
-        "vibration": cycle_std(np.r_[0.0, np.diff(a["torque_sensor_a"])], starts, counts),
-        # how far the joint lags its commanded position
-        "tracking_err": cycle_mean(np.abs(a["target_position"] - a["joint_position"]), starts, counts),
-        # Added after a first look at the results, to catch brief events; reported only as a robustness check
-        "unexplained_signed": cycle_mean(resid, starts, counts),
-        "impact": np.maximum.reduceat(np.abs(np.r_[0.0, np.diff(a["torque_sensor_a"])]), starts),
-        "tracking_peak": np.maximum.reduceat(np.abs(a["target_position"] - a["joint_position"]), starts),
-    }
-    med = np.repeat([np.median(resid[s:s + n]) for s, n in zip(starts, counts)], counts)
-    out["unexplained_peak"] = np.maximum.reduceat(np.abs(resid - med), starts)
-    return out
-
-
-def summarise(path):
-    import pyarrow.parquet as pq
-
-    read = lambda cols: pq.read_table(path, columns=cols).to_pandas()
-    meta = read(["sample", "anomaly", "category", "setting", "io_current", "robot_current", "robot_voltage"])
-    starts, counts = cycle_bounds(meta["sample"].to_numpy())
-    c = pd.DataFrame({"sample": meta["sample"].to_numpy()[starts],
-                      "anomaly": meta["anomaly"].to_numpy()[starts].astype(bool),
-                      "category": meta["category"].to_numpy()[starts].astype(int),
-                      "variant": meta["setting"].to_numpy()[starts].astype(int),
-                      "duration_s": counts * 0.01})
-    c["io_current"] = cycle_mean(meta["io_current"].to_numpy(float), starts, counts)
-    c["robot_power_w"] = cycle_mean((meta["robot_current"] * meta["robot_voltage"]).to_numpy(float), starts, counts)
-    del meta
-    for j in range(1, 7):  # one joint at a time keeps memory near 200 MB
-        d = read([f"{s}_{j}" for s in JOINT_SIGNALS])
-        for name, values in joint_summaries({s: d[f"{s}_{j}"].to_numpy(float) for s in JOINT_SIGNALS},
-                                            starts, counts).items():
-            c[f"{name}_{j}"] = values
-    return c
-
-
-def split(c):
-    """Training set, recheck set and evaluation set (later normal sessions split in recording order)."""
-    train = c[c.variant == TRAIN_VARIANT]
-    later = c[(c.category == NORMAL) & (c.variant != TRAIN_VARIANT)]
-    rank = later.groupby("variant")["sample"].rank(method="first")
-    early = rank <= later.groupby("variant")["sample"].transform("size") / 2
-    return train, later[early], pd.concat([later[~early], c[c.anomaly]])
-
-
-def scaler(ref, cols):
-    med = ref[cols].median()
-    spread = 1.4826 * (ref[cols] - med).abs().median() + 1e-9
-    return lambda d: ((d[cols] - med) / spread).to_numpy()
-
-
-def mahalanobis(fit, score):
-    lw = LedoitWolf().fit(fit)
-    d = score - lw.location_
-    return np.einsum("ij,jk,ik->i", d, lw.precision_, d)
 
 
 def isolation_forest(fit, score):
@@ -182,15 +56,6 @@ def worst_z(fit, score):
 
 
 SCORERS = {"Mahalanobis": mahalanobis, "Isolation Forest": isolation_forest, "Worst z-score": worst_z}
-
-
-def fit_and_score(base, evaluation, cols, scorer):
-    z = scaler(base, cols)
-    xb, xe = z(base), z(evaluation)
-    oof = np.zeros(len(xb))
-    for fit_i, hold_i in KFold(5, shuffle=True, random_state=0).split(xb):
-        oof[hold_i] = scorer(xb[fit_i], xb[hold_i])
-    return scorer(xb, xe), float(np.quantile(oof, 0.99))
 
 
 def auroc(normal_scores, fault_scores):
@@ -271,7 +136,7 @@ def main():
     args = parser.parse_args()
     c = summarise(download(args.data))
     feats = [x for x in c.columns if x not in ("sample", "anomaly", "category", "variant")]
-    upfront = [f for f in feats if not f.startswith(ADDED_LATER)]
+    upfront = upfront_columns(c)
     train, recheck, evaluation = split(c)
     z_recheck = pd.DataFrame(scaler(train, upfront)(recheck), columns=upfront)
     drift = z_recheck.groupby(recheck.variant.to_numpy()).median().abs().max()
