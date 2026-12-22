@@ -17,6 +17,8 @@ ALARM_THRESHOLD = 8.0
 # Slow, gated baselines used to normalize ML features per joint.
 TORQUE_ALPHA = 0.03
 TEMP_ALPHA = 0.01
+HEATING = 0.02          # degC per reading (0.6 degC/min) over the window; a warm, healthy joint stays below 0.006
+THERMAL_WARMUP = 90     # readings (3 min) for a motor to reach operating temperature after a start
 ML_WARMUP = 60          # readings (2 minutes) before the classifier's output is used
 ML_SMOOTHING = 0.2      # weight of the newest fault probability in the smoothed value (tuned on seeds 901-903)
 ALERT_ML_PROBABILITY = 0.85
@@ -117,11 +119,15 @@ def derive(event, history):
         velocity_deg_s=event["velocity_deg_s"],
         window_count=len(temp), **sequential_vibration(event, state),
     )
-    # Per-joint "normal" torque and temperature, learned only while the vibration model sees nothing odd.
+    # Per-joint "normal" torque and temperature. They stop learning while the vibration model is suspicious or
+    # the motor is heating up faster than a healthy joint does, so a fault that creeps up slowly (lubrication
+    # loss) isn't learned as the new normal. Both signals come from the joint's own recent readings, never from
+    # the classifier, so training and live features stay identical.
     torque_base = (prior or {}).get("torque_baseline") or torque[0]
     temp_base = (prior or {}).get("temperature_baseline") or temp[0]
     result["features"] = features(event, history, result, torque_base, temp_base)
-    if result["anomaly_score"] < ALARM_THRESHOLD / 2:
+    heating = result["model_count"] > THERMAL_WARMUP and result["features"]["temperature_slope"] > HEATING
+    if result["anomaly_score"] < ALARM_THRESHOLD / 2 and not heating:
         torque_base += TORQUE_ALPHA * (torque[0] - torque_base)
         temp_base += TEMP_ALPHA * (temp[0] - temp_base)
     result["torque_baseline"], result["temperature_baseline"] = torque_base, temp_base

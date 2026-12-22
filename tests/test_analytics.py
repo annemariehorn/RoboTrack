@@ -3,8 +3,8 @@ from math import sqrt
 
 import pytest
 
-from robotrack.analytics import (ALERT_ML_PROBABILITY, CLEAR_AFTER, FEATURES, ML_WARMUP, ModelState, derive,
-                                 diagnose, sequential_vibration)
+from robotrack.analytics import (ALERT_ML_PROBABILITY, CLEAR_AFTER, FEATURES, ML_WARMUP, THERMAL_WARMUP, ModelState,
+                                 derive, diagnose, sequential_vibration)
 from scripts.evaluate import evaluate
 
 
@@ -49,6 +49,39 @@ def test_baseline_falls_back_after_a_fault():
         history.insert(0, derive(event(1), history))
     assert history[0]["expected_vibration"] == pytest.approx(1, abs=0.01)
     assert not history[0]["anomaly"]
+
+
+def creep(heating, start=THERMAL_WARMUP + 10, steps=120):
+    """Torque creeps up 14% while vibration stays normal, as in lubrication loss; temperature rises or not."""
+    history = []
+    for _ in range(start):
+        history.insert(0, derive(event(), history))
+    for i in range(1, steps + 1):
+        history.insert(0, derive(event(torque=20 * (1 + 0.14 * i / steps), temperature=40 + heating * i), history))
+    return history
+
+
+def test_baselines_hold_while_the_motor_heats_up():
+    held, learned = creep(heating=0.1), creep(heating=0.0)
+    assert not any(h["anomaly"] for h in held)          # the vibration model never notices this fault
+    assert held[0]["torque_baseline"] == pytest.approx(20, abs=0.05)
+    assert held[0]["features"]["torque_ratio"] > 0.11   # close to the real 14% rise
+    assert learned[0]["features"]["torque_ratio"] < 0.06  # without the heat, the baseline follows the creep
+    assert held[0]["temperature_baseline"] == pytest.approx(40, abs=0.05)
+
+
+def test_baselines_learn_again_once_heating_stops():
+    history = creep(heating=0.1)
+    for _ in range(150):   # the new level persists without further heating
+        history.insert(0, derive(event(torque=22.8, temperature=52), history))
+    assert history[0]["torque_baseline"] == pytest.approx(22.8, abs=0.1)
+
+
+def test_warm_up_after_a_start_is_learned():
+    history = []
+    for i in range(THERMAL_WARMUP):   # a cold motor warming up quickly right after a start
+        history.insert(0, derive(event(temperature=32 + 0.1 * i), history))
+    assert history[0]["temperature_baseline"] > 33
 
 
 def test_fault_label_not_used_as_predictor():

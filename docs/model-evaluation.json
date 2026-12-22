@@ -23,13 +23,13 @@
   "mae_mm_s": 0.06022751788093377,
   "normal_mae_mm_s": 0.05411609763835703,
   "classifier_readings": 424800,
-  "classifier_accuracy": 0.9927660075329567,
-  "classifier_macro_f1": 0.8857874339325252,
+  "classifier_accuracy": 0.9927848399246705,
+  "classifier_macro_f1": 0.885792857031025,
   "confusion_matrix": {
     "none": {
-      "none": 413872,
-      "bearing_wear": 1387,
-      "lubrication_loss": 1052,
+      "none": 413884,
+      "bearing_wear": 1389,
+      "lubrication_loss": 1038,
       "gear_backlash": 250,
       "overload": 42
     },
@@ -41,11 +41,11 @@
       "overload": 1
     },
     "lubrication_loss": {
-      "none": 152,
-      "bearing_wear": 4,
-      "lubrication_loss": 2555,
-      "gear_backlash": 9,
-      "overload": 2
+      "none": 154,
+      "bearing_wear": 3,
+      "lubrication_loss": 2551,
+      "gear_backlash": 11,
+      "overload": 3
     },
     "gear_backlash": {
       "none": 23,
@@ -122,29 +122,29 @@
     "mae_mm_s": 0.060073375797956845,
     "normal_mae_mm_s": 0.05404361436823428,
     "classifier_readings": 1035360,
-    "classifier_accuracy": 0.9945506876835111,
-    "classifier_macro_f1": 0.9113621166883524,
+    "classifier_accuracy": 0.9945497218358832,
+    "classifier_macro_f1": 0.9111374458319865,
     "confusion_matrix": {
       "none": {
-        "none": 1012077,
-        "bearing_wear": 3174,
-        "lubrication_loss": 1343,
-        "gear_backlash": 346,
+        "none": 1012080,
+        "bearing_wear": 3173,
+        "lubrication_loss": 1347,
+        "gear_backlash": 340,
         "overload": 56
       },
       "bearing_wear": {
-        "none": 227,
-        "bearing_wear": 5809,
+        "none": 226,
+        "bearing_wear": 5811,
         "lubrication_loss": 7,
         "gear_backlash": 8,
-        "overload": 6
+        "overload": 5
       },
       "lubrication_loss": {
         "none": 270,
-        "bearing_wear": 35,
-        "lubrication_loss": 5580,
+        "bearing_wear": 36,
+        "lubrication_loss": 5574,
         "gear_backlash": 28,
-        "overload": 0
+        "overload": 5
       },
       "gear_backlash": {
         "none": 66,

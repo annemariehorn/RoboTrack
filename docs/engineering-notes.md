@@ -30,8 +30,8 @@ Median values of the classifier's features during each fault, on held-out data:
 |---|---:|---:|---:|---:|---:|
 | Vibration above the model's prediction (mm/s) | 0.00 | **0.43** | 0.02 | 0.27 | 0.34 |
 | Extra vibration at direction reversals (mm/s) | −0.02 | −0.02 | −0.02 | **0.98** | −0.03 |
-| Torque vs. the joint's learned normal | 0% | 0% | +2% | 0% | **+33%** |
-| Temperature above learned normal (°C) | 0.0 | 0.9 | **4.2** | 1.4 | **4.3** |
+| Torque vs. the joint's learned normal | 0% | 0% | +6% | 0% | **+33%** |
+| Temperature above learned normal (°C) | 0.0 | 1.0 | **5.1** | 1.4 | **4.3** |
 | Heating rate (°C per minute) | 0.0 | 0.9 | **3.7** | 0.7 | **6.4** |
 | Vibration model's CUSUM score (alarm at 8) | 0 | 15 | **0** | 14.4 | 15 |
 
@@ -48,7 +48,7 @@ Permutation importance on the same data measures how much the classifier's macro
 
 | Feature | F1 drop |
 |---|---:|
-| CUSUM score | 0.22 |
+| CUSUM score | 0.23 |
 | Torque vs. learned normal | 0.22 |
 | Extra vibration at reversals | 0.22 |
 | Heating rate | 0.21 |
@@ -63,11 +63,13 @@ The top four line up with the physics, one feature for each fault: CUSUM for bea
 
 ## A lesson: adaptive baselines can learn a slow fault as normal
 
-The torque and temperature baselines keep adapting so that each joint gets its own "normal". They freeze only when the vibration model becomes suspicious. That works for faults that change vibration, but lubrication loss never trips the vibration model, so its baselines keep learning.
+The torque and temperature baselines keep adapting so that each joint gets its own "normal". At first they froze only when the vibration model became suspicious. That works for faults that change vibration, but lubrication loss never trips the vibration model, so its baselines kept learning. The torque baseline adapts with a time constant of about a minute, while lubrication torque creeps up over two to four minutes. The baseline followed the creep, so the measured torque excess was only +2% even though the real increase reaches about 14%.
 
-The torque baseline adapts with a time constant of about a minute, while lubrication torque creeps up over two to four minutes. The baseline follows the creep, so the measured torque excess is only +2% even though the real increase reaches about 14%. Heating rate needs no baseline at all, which is why the classifier leans on it for this fault.
+The fix: the baselines also stop learning while the motor heats up faster than a healthy joint does. The threshold is 0.02 °C per reading, about 0.6 °C per minute; a warm, healthy joint stays below 0.006. Lubrication loss and overload both heat the motor, and a heating rate needs no baseline of its own, so it can't be absorbed. The rule starts after a motor's first three minutes, so warming up from a start is still learned. Freezing whenever the classifier is suspicious would seem the obvious choice, but the classifier is trained on replays that run without a classifier, so its features would then differ between training and live use. The heating rate comes from the readings themselves, so they stay identical.
 
-On real equipment I would freeze baselines whenever any detector, including the classifier, is suspicious. I would also compare against a fixed reference recorded at commissioning, so that slow degradation over weeks cannot be absorbed into "normal".
+On held-out seeds 911–913, the median torque excess during lubrication loss rose from +2% to +6% (90th percentile: +4% to +12%). Healthy readings and the other faults are unchanged, and the held-out evaluation opens exactly the same work orders as before. The current classifier was trained on the old features and relies on heating rate for this fault, so it doesn't use the stronger torque signal yet. Retraining it on the new features is the next step.
+
+On real equipment I would also compare against a fixed reference recorded at commissioning, so that slow degradation over weeks can't be absorbed into "normal".
 
 ## A lesson: a 2-hour test missed a slow build-up
 
