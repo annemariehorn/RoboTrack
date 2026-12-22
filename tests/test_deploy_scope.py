@@ -33,6 +33,11 @@ def scope(*paths):
     (["docker-compose.yml"], "all"),
     (["database/init.sql"], "all"),
     (["requirements.txt"], "all"),
+    (["robotrack/health.py", "robotrack/flows.py", "tests/test_health.py"], "flows"),
+    (["robotrack/health.py", "dashboard/app.py"], "dashboard flows"),
+    (["docs/model-evaluation.json", "robotrack/flows.py"], "dashboard flows"),
+    (["robotrack/health.py", "robotrack/analytics.py"], "all"),
+    (["requirements-flows.txt"], "all"),
 ])
 def test_deploy_scope(paths, expected):
     assert scope(*paths) == expected

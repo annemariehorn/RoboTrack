@@ -6,25 +6,29 @@
 #
 # Everything runs inside main(), so bash has read the whole script before
 # git replaces this file with a newer version.
-# Prints none, dashboard or all for a newline-separated list of changed paths.
-#   none:      only docs, tests, CI or these host scripts changed
-#   dashboard: only the web page changed; the pipeline containers keep running
-#   all:       anything else (pipeline code, schema, dependencies, compose files)
+# Prints what to restart for a newline-separated list of changed paths:
+#   none:            only docs, tests, CI or these host scripts changed
+#   dashboard/flows: only the web page and/or the nightly checks changed (one or both, space-separated);
+#                    the pipeline containers keep running
+#   all:             anything else (pipeline code, schema, dependencies, compose files)
 deploy_scope() {
-  local scope=none path
+  local dashboard="" flows="" path
   while IFS= read -r path; do
     [ -z "$path" ] && continue
     case "$path" in
       # The dashboard's hero shows numbers from this file, which is copied into its image.
-      docs/model-evaluation.json) [ "$scope" = none ] && scope=dashboard ;;
+      docs/model-evaluation.json) dashboard=dashboard ;;
       *.md|docs/*|tests/*|.github/*|deploy/vps/update.sh|deploy/vps/setup.sh|.env.example|requirements-dev.txt) ;;
       # Offline tools, run by hand; the running services never import them.
       scripts/train_classifier.py|scripts/evaluate.py|scripts/fault_signatures.py|scripts/real_robot_study.py|scripts/scale_test.py|scripts/uptime_check.py) ;;
-      dashboard/*|.streamlit/*|scripts/brand_streamlit.py|scripts/check_dashboard.py) [ "$scope" = none ] && scope=dashboard ;;
+      dashboard/*|.streamlit/*|scripts/brand_streamlit.py|scripts/check_dashboard.py) dashboard=dashboard ;;
+      # Only the flows service imports these. (Its package list is shared with the Prefect server, so it counts as all.)
+      robotrack/flows.py|robotrack/health.py) flows=flows ;;
       *) echo all; return ;;
     esac
   done <<< "$1"
-  echo "$scope"
+  local scope="$dashboard${dashboard:+${flows:+ }}$flows"
+  echo "${scope:-none}"
 }
 
 # Settings files created before a feature existed get its generated secret once
@@ -88,8 +92,8 @@ main() {
   local compose=(docker compose -f docker-compose.yml -f deploy/vps/compose.vps.yml)
   case "$scope" in
     none) ;;
-    dashboard) "${compose[@]}" up -d --build --no-deps dashboard ;;
-    *) "${compose[@]}" up -d --build --remove-orphans ;;
+    all) "${compose[@]}" up -d --build --remove-orphans ;;
+    *) "${compose[@]}" up -d --build --no-deps $scope ;;   # dashboard and/or flows
   esac
   sync_proxy
   docker image prune -f > /dev/null

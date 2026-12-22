@@ -403,7 +403,7 @@ The live dashboard runs on a small Linux server (x86 or ARM64; tested on both in
 
 - **Always on:** every container restarts automatically, including after a server reboot.
 - **Bounded storage:** a retention service prunes raw and derived rows older than 14 days (`RETENTION_DAYS`), so the dashboard's *Events, last 14 days* figure levels off at about 14 million. All-time pruned totals are kept in `pipeline_totals`. Kafka keeps 24 hours of messages, and container logs are size-capped.
-- **Continuous deployment:** every 5 minutes the server asks GitHub for the newest commit on `main` whose tests passed and deploys it if it is new ([deploy/vps/update.sh](deploy/vps/update.sh)). It restarts only what changed: a dashboard-only change rebuilds just the dashboard while the stream keeps running, and documentation changes restart nothing. No deployment keys are stored in GitHub, and the server accepts no inbound deploy connections.
+- **Continuous deployment:** every 5 minutes the server asks GitHub for the newest commit on `main` whose tests passed and deploys it if it is new ([deploy/vps/update.sh](deploy/vps/update.sh)). It restarts only what changed: a dashboard change rebuilds just the dashboard and a change to the nightly checks just the Prefect flow, while the stream keeps running; documentation changes restart nothing. No deployment keys are stored in GitHub, and the server accepts no inbound deploy connections.
 
 Server setup is one command ([deploy/vps/setup.sh](deploy/vps/setup.sh)); step-by-step instructions are in [docs/deployment.md](docs/deployment.md).
 
@@ -434,4 +434,13 @@ docs/                    Engineering notes, real robot study, deployment guide a
 
 ## Outcome and limitations
 
-RoboTrack demonstrates a full event-driven path from synthetic industrial joint readings to a public read-only API and monitoring interface, incorporating persisted real-time metrics, sequential anomaly detection, a machine-learning fault classifier and automatically maintained work orders. It runs continuously on a public HTTPS server with bounded storage, automatic deployment of tested commits, and a nightly Prefect flow that scores the live system against ground truth. It is still a small-scale single-broker system, not a high-availability architecture: one server failure takes the dashboard offline until it restarts. Solid next steps include evaluating the classifier on fault types it was not trained on, letting technicians close work orders with what they found (which would become new training labels), scoring readings in batches so one analytics consumer can handle a larger fleet, and a replicated Kafka cluster.
+RoboTrack demonstrates a full event-driven path from synthetic industrial joint readings to a public read-only API and monitoring interface, incorporating persisted real-time metrics, sequential anomaly detection, a machine-learning fault classifier and automatically maintained work orders. It runs continuously on a public HTTPS server with bounded storage, automatic deployment of tested commits, and a nightly Prefect flow that scores the live system against ground truth. It is still a small-scale single-broker system, not a high-availability architecture: one server failure takes the dashboard offline until it restarts.
+
+## Next steps
+
+- **Test on faults it wasn't trained on.** The classifier has seen all four fault types, and their signatures were designed to be distinguishable. A held-out fault type, such as a failing encoder, would show how it handles something new: ideally an alert with low confidence rather than a confident wrong cause.
+- **Learn from technicians.** Let whoever closes a work order record what they found, so labels come from real repairs rather than from the simulator.
+- **Score readings in batches.** The [scale test](docs/scale-test.md) found that one analytics consumer falls behind between 50 and 100 robots, because it scores and commits each reading on its own.
+- **A fixed reference for each joint.** The baselines adapt so that each joint has its own normal. Comparing against a reference recorded at commissioning as well would catch wear too slow for any adaptive check.
+- **More real data.** Replay a second real dataset with different failures, such as UR3 CobotOps (protective stops and grip losses on a collaborative arm).
+- **High availability.** A replicated Kafka cluster and a standby database, so that one server failure doesn't take the site down.
