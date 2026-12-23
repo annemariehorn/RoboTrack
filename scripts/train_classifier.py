@@ -3,7 +3,7 @@
     python -m scripts.train_classifier
 
 Training seeds (1-10), the seeds used to tune the alert settings (901-903) and the evaluation seeds
-(911-915) never overlap each other or the live demo seed (706).
+(911-916) never overlap each other or the live simulation, which picks a new seed from 10,000 up on each restart.
 Writes robotrack/models/fault_classifier.joblib and docs/model-evaluation.json.
 """
 import json
