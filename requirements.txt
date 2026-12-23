@@ -1,8 +1,12 @@
 confluent-kafka==2.8.2
 psycopg[binary]==3.2.6
-streamlit==1.42.2
+streamlit==1.69.0
+# Streamlit pulls in Pillow; pinned to a release without the known vulnerabilities of the 11.x line.
+pillow==13.0.0
 plotly==6.0.0
 pandas==2.2.3
+# NumPy 2.5 deprecates something pandas 2.2 still does (warnings now, errors later), so stay on the last 2.4.
+numpy==2.4.6
 scikit-learn==1.9.1
 # FastAPI 0.165 is the version Prefect (requirements-flows.txt) accepts, so both images agree.
 fastapi==0.165.2

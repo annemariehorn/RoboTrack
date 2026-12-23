@@ -93,6 +93,8 @@ st.markdown(f"""
   font-variant-numeric: tabular-nums; letter-spacing: -.01em;}}
 [data-testid="stMetricDelta"] {{font-size: .76rem !important;}}
 [data-testid="stMetricDelta"] div {{color: inherit;}}
+/* Streamlit 1.5x+ draws the change line as a coloured pill; keep it as plain coloured text */
+[data-testid="stMetricDelta"] {{background: transparent !important; padding: 0 !important; border-radius: 0 !important;}}
 
 /* Live pill */
 .rt-live {{display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; padding: 6px 13px;
@@ -137,6 +139,8 @@ st.markdown(f"""
 .st-key-filters label p {{font-size: .74rem !important; color: {MUTED};}}
 
 [data-testid="stExpander"] details {{background: {CARD}; border: 1px solid {LINE}; border-radius: 16px;}}
+[data-testid="stExpander"] summary {{padding: 14px 18px !important;}}
+[data-testid="stExpander"] summary > span {{width: 100%; flex-direction: row-reverse; justify-content: space-between;}}
 @media (max-width: 720px) {{
   .rt-nav {{flex-wrap: wrap; gap: 14px; padding-bottom: 16px;}}
   .rt-chip {{display: none;}}
@@ -395,7 +399,7 @@ def gradient(alpha=0.38):
 
 
 def chart(fig, key):
-    st.plotly_chart(fig, use_container_width=True, theme=None, key=key, config={"displayModeBar": False})
+    st.plotly_chart(fig, width="stretch", theme=None, key=key, config={"displayModeBar": False})
 
 
 def card(name, title, note=""):
@@ -746,10 +750,10 @@ def visuals(robot, joint, minutes):
             "timestamp", "rolling_temperature_c", "rolling_torque_nm", "rolling_vibration_rms",
             "expected_vibration", "anomaly_score", "anomaly", "ml_label", "ml_confidence", "alert_active",
             "simulated_fault"
-        ]], hide_index=True, use_container_width=True)
+        ]], hide_index=True, width="stretch")
         st.markdown("**Latest raw readings** (`robot_telemetry`)")
         st.dataframe(selection.sort_values("timestamp", ascending=False).head(15), hide_index=True,
-                     use_container_width=True)
+                     width="stretch")
 
 
 def ago(ts, now):
@@ -808,7 +812,7 @@ def maintenance():
         expanded = st.session_state.get("orders_expanded", False)
         shown = orders if expanded else orders.head(COLLAPSED_ORDERS)
         # Expanded, the list becomes a scrollable box so the page itself stays short.
-        with st.container(key="wo_list", height=470 if expanded else None, border=False):
+        with st.container(key="wo_list", height=470 if expanded else "content", border=False):
             for o in shown.itertuples():
                 if o.status == "open":
                     status = '<span class="rt-pill bad"><i></i>Open</span>'

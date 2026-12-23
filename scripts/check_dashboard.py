@@ -1,9 +1,13 @@
-"""Run Streamlit's test harness against live PostgreSQL tables."""
+"""Run Streamlit's test harness against the live API."""
+from pathlib import Path
+
 from streamlit.testing.v1 import AppTest
+
+APP = Path(__file__).resolve().parents[1] / "dashboard" / "app.py"   # newer Streamlit resolves relative paths per caller
 
 
 def main():
-    app = AppTest.from_file("dashboard/app.py", default_timeout=30).run()
+    app = AppTest.from_file(str(APP), default_timeout=30).run()
     assert not app.exception, app.exception
     assert len(app.metric) >= 3, "Missing live KPIs"
     assert len(app.get("plotly_chart")) >= 3, "Missing domain charts"
