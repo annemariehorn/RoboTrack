@@ -16,7 +16,8 @@ x-env: &app-env
   EVENT_INTERVAL_SECONDS: ${EVENT_INTERVAL_SECONDS:-2}
   # Scale tests only (scripts/scale_test.py): simulate this many robots instead of the standard four.
   ROBOT_COUNT: ${ROBOT_COUNT:-}
-  SIMULATION_SEED: ${SIMULATION_SEED:-706}
+  # Empty: each restart simulates a new fleet. A number replays one simulation exactly.
+  SIMULATION_SEED: ${SIMULATION_SEED:-}
   RETENTION_DAYS: ${RETENTION_DAYS:-14}
   # The classifier scores one reading at a time; extra OpenMP threads would only spin and waste CPU.
   OMP_NUM_THREADS: "1"

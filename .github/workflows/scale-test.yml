@@ -18,6 +18,7 @@ jobs:
           echo "POSTGRES_PASSWORD=$(openssl rand -hex 18)" > .env
           echo "POSTGRES_READER_PASSWORD=$(openssl rand -hex 18)" >> .env
           echo "PREFECT_API_AUTH_STRING=robotrack:$(openssl rand -hex 18)" >> .env
+          echo "SIMULATION_SEED=706" >> .env   # the same simulation every run, so results are comparable
           echo "REAL_DATA_SOURCE=off" >> .env
       - run: docker compose up -d --build
       - name: Wait until analytics is writing results

@@ -1,6 +1,7 @@
 """Publish continuous telemetry to Kafka using the robot ID as message key."""
 import json
 import os
+import random
 import signal
 import time
 import logging
@@ -9,6 +10,13 @@ from robotrack.config import BOOTSTRAP, TOPIC
 from robotrack.generator import Simulator
 
 logger = logging.getLogger(__name__)
+
+
+def simulation_seed():
+    """SIMULATION_SEED replays one simulation exactly. Unset, each start simulates a new fleet: new seeds start at
+    10,000, clear of every seed used for training (1-10), tuning (901-903) and evaluation (908, 911-916)."""
+    value = os.getenv("SIMULATION_SEED", "").strip()
+    return int(value) if value else random.SystemRandom().randrange(10_000, 1_000_000)
 
 
 def main():
@@ -23,7 +31,9 @@ def main():
     signal.signal(signal.SIGINT, stop)
     interval = float(os.getenv("EVENT_INTERVAL_SECONDS", "2"))
     robots = int(os.environ["ROBOT_COUNT"]) if os.getenv("ROBOT_COUNT") else None   # scale tests only
-    simulator = Simulator(int(os.getenv("SIMULATION_SEED", "706")), interval, robots)
+    seed = simulation_seed()
+    logger.info("Simulation seed %d%s", seed, "" if os.getenv("SIMULATION_SEED", "").strip() else " (new for this run)")
+    simulator = Simulator(seed, interval, robots)
     producer = Producer({
         "bootstrap.servers": BOOTSTRAP,
         "enable.idempotence": True,

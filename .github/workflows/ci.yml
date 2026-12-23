@@ -27,6 +27,7 @@ jobs:
           echo "POSTGRES_READER_PASSWORD=$(openssl rand -hex 18)" >> .env
           echo "PREFECT_API_AUTH_STRING=robotrack:$(openssl rand -hex 18)" >> .env
           # The real-robot replay runs on a small synthetic stand-in in CI (no 1.1 GB download), 20x faster.
+          echo "SIMULATION_SEED=706" >> .env   # the same simulation every run, so results are comparable
           echo "REAL_DATA_SOURCE=fixture" >> .env
           echo "REAL_DATA_SPEED=20" >> .env
       - name: Public-server overlay exposes only the HTTPS proxy (anything else listens on the server itself)
