@@ -65,7 +65,7 @@ def test_response_shape(client, monkeypatch):
     assert body["open_work_orders"] == [{"robot_id": "ROBOT-01", "open": 1}]
 
 
-def test_database_down_gives_503(client, monkeypatch):
+def test_database_down_gives_503(client, monkeypatch, caplog):
     @contextmanager
     def broken(reader=False):
         raise OSError("connection refused")
@@ -74,6 +74,7 @@ def test_database_down_gives_503(client, monkeypatch):
     monkeypatch.setattr(api, "connect_db", broken)
     response = client.get("/api/pipeline")
     assert response.status_code == 503
+    assert any("query failed" in r.getMessage() for r in caplog.records)   # visible in the logs
     assert "connection refused" not in response.text   # no internals leak to visitors
 
 

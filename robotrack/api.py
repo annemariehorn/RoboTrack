@@ -6,6 +6,7 @@ It connects as a database user that can only read, keeps each answer for one sec
 visitors cost the database the same, and limits each visitor (counted by the address the HTTPS proxy reports)
 to a steady 2 requests a second. Interactive documentation is at /api/docs.
 """
+import logging
 import os
 import threading
 import time
@@ -277,6 +278,7 @@ async def limit_visitors(request: Request, call_next):
 
 
 _cache, _cache_lock = {}, threading.Lock()
+log = logging.getLogger("robotrack.api")
 
 
 def cached(name, query, *args):
@@ -289,7 +291,8 @@ def cached(name, query, *args):
     try:
         with connect_db(reader=True) as db:
             value = query(db, *args)
-    except Exception as error:   # database restarting or not set up yet
+    except Exception as error:   # database restarting or not set up yet; logged so a real bug is visible too
+        log.warning("%s query failed: %s: %s", name, type(error).__name__, error)
         raise HTTPException(503, "Live data is unavailable right now.") from error
     with _cache_lock:
         _cache[key] = (time.monotonic(), value)
