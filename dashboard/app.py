@@ -405,8 +405,13 @@ def card(name, title, note=""):
     return box
 
 
+def confidence(value):
+    """A model is never certain: anything that would round to 100% shows as over 99%."""
+    return ">99%" if value >= 0.995 else f"{value:.0%}"
+
+
 def pct(now, before):
-    return None if not before else f"{(now - before) / before * 100:+.1f}% vs 5 min ago"
+    return None if not before else f"{round((now - before) / before * 100, 1) + 0.0:+.1f}% vs 5 min ago"
 
 
 def selected(key, default):
@@ -532,9 +537,10 @@ def overview():
         with right:
             with st.container(key="kpi_condition"):
                 d, e = st.columns(2)
+                change = None if temp_before is None else round(temp_now - temp_before, 1) + 0.0
                 d.metric(":material/device_thermostat: Mean motor temp", f"{temp_now:.1f} °C",
-                         delta=None if temp_before is None else f"{temp_now - temp_before:+.1f} °C vs 5 min ago",
-                         delta_color="inverse")
+                         delta=None if change is None else f"{change:+.1f} °C vs 5 min ago",
+                         delta_color="inverse" if change else "off")   # no change: grey, not a red "rise"
                 e.metric(":material/vibration: Flagged joints", f"{alerts} / {len(ROBOTS) * len(JOINTS)}",
                          help="Joints with an open alert, raised by the vibration model or the fault classifier.")
 
@@ -678,7 +684,7 @@ def visuals(robot, joint, minutes):
         firing = [name for name, on in (("vibration model", bool(latest.anomaly)),
                                         ("fault classifier", (latest.ml_smoothed or 0) >= ALERT_ML_PROBABILITY)) if on]
         if firing:
-            found = (f" · likely {cause_label(latest.ml_label).lower()} ({latest.ml_confidence:.0%})"
+            found = (f" · likely {cause_label(latest.ml_label).lower()} ({confidence(latest.ml_confidence)})"
                      if isinstance(latest.ml_label, str) and latest.ml_label != "none" else "")
             st.markdown(f'<div class="rt-banner bad">● Alert open on {robot} {joint}: the {" and ".join(firing)} '
                         f'{"see" if len(firing) > 1 else "sees"} a fault{found}. A work order is open in '
@@ -812,7 +818,7 @@ def maintenance():
                               '<span class="rt-pill idle"><i></i>Closed</span>')
                     when, lasted = ago(o.opened_at, now), f"lasted {span((o.closed_at - o.opened_at).total_seconds())}"
                 if isinstance(o.cause, str):
-                    diagnosis, certainty = cause_label(o.cause), f"{o.confidence:.0%} confidence"
+                    diagnosis, certainty = cause_label(o.cause), f"{confidence(o.confidence)} confidence"
                 else:
                     diagnosis, certainty = "Assessing…", "classifier warming up"
                 if o.simulated_fault in (None, "none"):
@@ -884,7 +890,7 @@ def real_robot():
         st.markdown(f"""<div class="rt-real-now">
   <small>Latest cycle · voraus-AD #{now["sample"]} · {escape(now.session)}</small>
   <div class="what"><b>{escape(now.label)}</b><span class="rt-pill {kind}"><i></i>{outcome}</span></div>
-  <div class="rt-row"><span>Anomaly score</span><b>{now.score:,.0f} / {now.threshold:,.0f}</b></div>
+  <div class="rt-row"><span>Anomaly score</span><b>{now.score:,.0f} · alarm at {now.threshold:,.0f}</b></div>
   <div class="rt-row"><span>Furthest from normal</span><b>{escape(now.top_summary)} ({now.top_deviation:+.1f}σ)</b></div>
   <div class="rt-row"><span>Cycle length</span><b>{now.duration_s:.1f} s</b></div>
 </div>""", unsafe_allow_html=True)
@@ -1055,7 +1061,7 @@ with st.container(key="panel_real"):
     real_robot()
 
 with st.container(key="panel_pipe"):
-    st.markdown('<span id="pipeline" class="rt-anchor"></span><p class="rt-panel-title">How the data moves</p>',
+    st.markdown('<span id="pipeline" class="rt-anchor"></span><p class="rt-panel-title">Data pipeline</p>',
                 unsafe_allow_html=True)
     pipeline_stats()
 
