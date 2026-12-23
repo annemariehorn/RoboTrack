@@ -17,17 +17,13 @@
 
 **How it's built.** Kafka (four topics), PostgreSQL 16, scikit-learn, FastAPI, Streamlit and Prefect, all in one Docker Compose file. GitHub Actions runs the unit tests and the whole stack on x86 and ARM before anything deploys. A single-core, 4 GB Oracle Cloud server pulls each tested commit and serves the site over HTTPS through Caddy. A nightly Prefect flow scores the live system and checks the day's data.
 
-**Limits.** The live data is simulated, and the system runs on one Kafka broker and one database. It is a demonstration, not a certified safety or maintenance system. RoboTrack was first built for IDS 706 at Duke University.
+**Limits.** The four-robot fleet is simulated (only the fifth robot replays recorded real data), and the system runs on one Kafka broker and one database. It is a demonstration, not a certified safety or maintenance system. RoboTrack was first built for IDS 706 at Duke University.
 
 ## The story
 
 A factory runs four six-axis robotic arms around the clock: one picks and places parts, one does precision assembly, one packages product and one moves material. Each arm has six motorized joints, and every joint reports its position, speed, torque, motor temperature, vibration and power draw every two seconds.
 
 Robots rarely fail without warning. A wearing bearing vibrates a little more each day; an overloaded joint runs hot. Caught early, that is a scheduled part swap. Missed, it is an unplanned line stoppage. The difficulty is that "normal" vibration changes constantly with how fast and how hard each joint is working, so a fixed alarm threshold either misses early wear or raises false alarms all day.
-
-RoboTrack treats every joint reading as an event. Readings flow through Kafka so that independent services (one that archives raw telemetry, one that computes health metrics, anomaly scores and a fault diagnosis) each read the full stream at their own pace without slowing the robots' data down. When a joint's condition changes, the analytics service publishes an alert on a second Kafka topic, and a maintenance service turns it into a work order that names the likely cause and the action to take. A live dashboard shows maintenance engineers the fleet, the open work orders and any joint in detail.
-
-In the simulation, four kinds of fault start at random times on random joints, about one every five minutes across the fleet: bearing wear, lubrication loss, gear backlash and overload. Each leaves a different signature across vibration, torque and temperature. The vibration model catches the three that change vibration; the ML classifier also catches lubrication loss, which barely changes vibration at all, and names the cause of every work order.
 
 ## Architecture
 
@@ -283,7 +279,7 @@ residual_t = v_t - predicted_t
 score_t = min(15, max(0, score_(t-1) + (residual_t - 0.12) / 0.09))
 ```
 
-It learns the baseline during the first 25 observations per joint (about 50 seconds at default cadence). Thereafter, baseline updates use EWMA with alpha=0.15 only when the residual and score are not suspicious. The detector raises an alert at a cumulative score of 8. All model thresholds are simulation design assumptions. The current mechanical load is known, but current measured vibration is not used to form its own prediction.
+It learns the baseline during the first 25 observations per joint (about 50 seconds at default cadence). Thereafter, the baseline updates by EWMA with alpha=0.15, except from readings more than 0.25 mm/s above the forecast or while the score is at the alert level, so a fault's extra vibration isn't learned as normal. The detector raises an alert at a cumulative score of 8. All model thresholds are simulation design assumptions. The current mechanical load is known, but current measured vibration is not used to form its own prediction.
 
 ## Machine learning: fault classifier
 
@@ -389,7 +385,7 @@ python -m pytest -q
 python -m scripts.evaluate
 ```
 
-The tests cover schema/identity, physics-inspired power consistency, simulated stream duration, random fault scheduling, rolling results, warm-up, sustained drift detection, the vibration baseline recovering after a fault, torque and temperature baselines holding while a motor heats up, exclusion of ground-truth labels from forecasts and classifier features, the alert state machine, work-order rules including redelivered messages, the saved model, a held-out simulation, the API (validation, read-only methods, shared answers, rate limits and response shapes), the real-robot replay (only held-out cycles are replayed, live scores match the offline study exactly, labels never reach the detector), setting aside malformed messages while outages still stop the consumer, the uptime check, and which services a deploy restarts. GitHub Actions additionally runs a real Docker Compose integration test and checks that both tables and joined event counts grow for at least five minutes.
+The tests cover schema/identity, physics-inspired power consistency, simulated stream duration, random fault scheduling, rolling results, warm-up, sustained drift detection, the vibration baseline recovering after a fault, torque and temperature baselines holding while a motor heats up, exclusion of ground-truth labels from forecasts and classifier features, the alert state machine, work-order rules including redelivered messages, the saved model, a held-out simulation, the API (validation, read-only methods, shared answers, rate limits and response shapes), the real-robot replay (only held-out cycles are replayed, live scores match the offline study exactly, labels never reach the detector), setting aside malformed messages while outages still stop the consumer, the uptime check, a new simulation seed on each restart, and which services a deploy restarts. GitHub Actions additionally runs a real Docker Compose integration test and checks that both tables and joined event counts grow for at least five minutes.
 
 ### Recorded end-to-end run (December 5, 2026)
 
@@ -412,7 +408,7 @@ Server setup is one command ([deploy/vps/setup.sh](deploy/vps/setup.sh)); step-b
 ## Project files
 
 ```text
-robotrack/                Generator, Kafka producer, three consumers, analytics and alert logic, retention
+robotrack/                Generator, Kafka producer, storage, analytics and maintenance consumers, alert logic, retention
 robotrack/api.py         Public read-only API (FastAPI); its queries are in readmodel.py
 robotrack/realdata.py    Live replay of real robot data (voraus-AD); shares robotrack/voraus.py with the study
 robotrack/flows.py       Prefect flow: nightly model health and data quality (logic in health.py)
@@ -432,13 +428,13 @@ tests/                   Unit tests
 docker-compose.yml       Apache Kafka (4 topics), PostgreSQL, producers, consumers, retention, API, dashboard, Prefect
 requirements-flows.txt   Prefect, installed only in the orchestration image
 deploy/vps/              Public-server setup, HTTPS proxy and automatic deployment
-docs/                    Engineering notes, real robot study, deployment guide and evaluation evidence
+docs/                    Engineering notes, real robot study, scale test, deployment guide and evaluation evidence
 .github/workflows/       Unit and Docker Compose integration tests, on-demand scale test, uptime check
 ```
 
 ## Outcome and limitations
 
-RoboTrack demonstrates a full event-driven path from synthetic industrial joint readings to a public read-only API and monitoring interface, incorporating persisted real-time metrics, sequential anomaly detection, a machine-learning fault classifier and automatically maintained work orders. It runs continuously on a public HTTPS server with bounded storage, automatic deployment of tested commits, and a nightly Prefect flow that scores the live system against ground truth. It is still a small-scale single-broker system, not a high-availability architecture: one server failure takes the dashboard offline until it restarts.
+RoboTrack demonstrates a full event-driven path from simulated industrial joint readings, and recorded data from a real robot arm, to a public read-only API and monitoring interface, incorporating persisted real-time metrics, sequential anomaly detection, a machine-learning fault classifier and automatically maintained work orders. It runs continuously on a public HTTPS server with bounded storage, automatic deployment of tested commits, and a nightly Prefect flow that scores the live system against ground truth. It is still a small-scale single-broker system, not a high-availability architecture: one server failure takes the dashboard offline until it restarts.
 
 ## Next steps
 
