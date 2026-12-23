@@ -225,7 +225,8 @@ STALE_AFTER = 15   # seconds without a new reading; the dashboard's status chip 
 
 class Health(BaseModel):
     status: Literal["ok", "stale", "waiting"] = Field(
-        description=f"ok: a new reading within {STALE_AFTER} s; stale: none since then; waiting: no data yet")
+        description=f"ok: a new reading within max_age seconds (default {STALE_AFTER}); stale: none since then; "
+                    "waiting: no data yet")
     latest_reading: datetime | None
     seconds_since_reading: float | None
 
@@ -340,10 +341,12 @@ def real_robot():
 
 
 @app.get("/api/health", response_model=Health, summary="Whether live data is flowing")
-def health():
+def health(max_age: int = Query(STALE_AFTER, ge=1, le=3600,
+                                description="Seconds without a new reading before the answer is stale. An uptime "
+                                            "monitor sets this above the minute a deploy pauses the data.")):
     latest = cached("health", readmodel.health)["latest_reading"]
     if latest is None:
         return {"status": "waiting", "latest_reading": None, "seconds_since_reading": None}
     age = max(0.0, (datetime.now(timezone.utc) - latest).total_seconds())
-    return {"status": "ok" if age <= STALE_AFTER else "stale", "latest_reading": latest,
+    return {"status": "ok" if age <= max_age else "stale", "latest_reading": latest,
             "seconds_since_reading": round(age, 1)}

@@ -1,11 +1,10 @@
 name: Uptime check
-# Checks the live site from outside every few minutes (scripts/uptime_check.py). When the site is down or no new
-# readings arrive, it opens one GitHub issue, which GitHub emails to the owner, and closes it when the site
-# recovers. The run itself stays green during an outage, so GitHub doesn't also email a failed run every 5 minutes.
+# Checks the live site from outside on demand (scripts/uptime_check.py), for example after a deploy: Actions tab >
+# Uptime check > Run workflow. Round-the-clock alerting is an outside monitor (docs/deployment.md), because GitHub
+# ran this on a 5-minute schedule only about once a day. When the site is down or no new readings arrive, it opens
+# one GitHub issue, which GitHub emails to the owner, and a later run closes it once the site is back. The run itself
+# stays green during an outage, so the issue is the one alert.
 on:
-  schedule:
-    # Every 5 minutes, off the top of the hour: GitHub delays or drops scheduled runs most at :00.
-    - cron: "2-59/5 * * * *"
   workflow_dispatch:
 permissions:
   contents: read

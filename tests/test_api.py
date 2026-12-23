@@ -112,3 +112,14 @@ def test_health_reports_stale_data(client, monkeypatch, age, status):
     body = client.get("/api/health").json()
     assert body["status"] == status
     assert body["seconds_since_reading"] == (None if age is None else pytest.approx(age, abs=2))
+
+
+def test_health_takes_a_longer_limit_for_uptime_monitors(client, monkeypatch):
+    from datetime import timedelta
+    latest = datetime.now(timezone.utc) - timedelta(seconds=90)   # a little longer than a deploy pauses the data
+    monkeypatch.setattr(api.readmodel, "health", lambda db: {"latest_reading": latest})
+    assert client.get("/api/health").json()["status"] == "stale"
+    assert client.get("/api/health?max_age=180").json()["status"] == "ok"
+    assert client.get("/api/health?max_age=60").json()["status"] == "stale"
+    assert client.get("/api/health?max_age=0").status_code == 422
+    assert client.get("/api/health?max_age=abc").status_code == 422
