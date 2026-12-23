@@ -98,3 +98,16 @@ def test_caddy_is_recreated_only_when_its_running_config_is_stale(tmp_path):
     assert "RECREATED" in run_sync_proxy(tmp_path / "a", "yes", "old config\\n")
     assert run_sync_proxy(tmp_path / "b", "yes", "new config\\n") == ""
     assert run_sync_proxy(tmp_path / "c", "no", "old config\\n") == ""      # no proxy (e.g. local Compose)
+
+
+@pytest.mark.parametrize("before, after", [("SIMULATION_SEED=706", "SIMULATION_SEED="),
+                                           ("SIMULATION_SEED=42", "SIMULATION_SEED=42"),
+                                           ("SIMULATION_SEED=", "SIMULATION_SEED=")])
+def test_old_default_seed_is_retired_but_a_chosen_one_is_kept(tmp_path, before, after):
+    env = tmp_path / ".env"
+    env.write_text(f"POSTGRES_PASSWORD=x\n{before}\nRETENTION_DAYS=14\n")
+    env.chmod(0o600)
+    subprocess.run(["bash", "-c", f'source <(sed -n "/^retire_fixed_seed() {{/,/^}}/p" {SCRIPT}); retire_fixed_seed'],
+                   cwd=tmp_path, check=True, capture_output=True)
+    assert env.read_text() == f"POSTGRES_PASSWORD=x\n{after}\nRETENTION_DAYS=14\n"
+    assert env.stat().st_mode & 0o777 == 0o600   # still readable only by its owner

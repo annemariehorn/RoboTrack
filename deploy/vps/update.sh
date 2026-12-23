@@ -50,6 +50,16 @@ ensure_secrets() {
 # Caddy reads its config only when its container starts, and the container keeps the file it started with even
 # after git replaces it. If the config Caddy is running differs from the repository's, recreate just Caddy;
 # the pipeline keeps running. Checked on every run, so it also catches up after a missed restart.
+# The simulation used to replay seed 706 after every restart. Unset, each restart simulates a new, never-seen
+# fleet (the producer logs which seed). Only the old default is changed; any other value someone set is kept.
+retire_fixed_seed() {
+  [ -f .env ] || return 0
+  if grep -qx 'SIMULATION_SEED=706' .env; then
+    sed -i 's/^SIMULATION_SEED=706$/SIMULATION_SEED=/' .env
+    echo "Simulation seed unset in .env: each restart now simulates a new fleet"
+  fi
+}
+
 sync_proxy() {
   local compose=(docker compose -f docker-compose.yml -f deploy/vps/compose.vps.yml)
   [ -n "$("${compose[@]}" ps -q caddy 2>/dev/null)" ] || return 0
@@ -63,6 +73,7 @@ main() {
   set -euo pipefail
   cd "$(dirname "$0")/../.."
   ensure_secrets
+  retire_fixed_seed
   sync_proxy
   local repo api sha current
   repo=$(git remote get-url origin | sed -E 's#(https://github.com/|git@github.com:)##; s#\.git$##')
