@@ -18,7 +18,7 @@ deploy_scope() {
     case "$path" in
       # The dashboard's hero shows numbers from this file, which is copied into its image.
       docs/model-evaluation.json) dashboard=dashboard ;;
-      *.md|docs/*|tests/*|.github/*|deploy/vps/update.sh|deploy/vps/setup.sh|.env.example|requirements-dev.txt) ;;
+      *.md|docs/*|tests/*|.github/*|deploy/vps/update.sh|deploy/vps/setup.sh|.env.example|.gitignore|requirements-dev.txt) ;;
       # Offline tools, run by hand; the running services never import them.
       scripts/train_classifier.py|scripts/evaluate.py|scripts/fault_signatures.py|scripts/real_robot_study.py|scripts/scale_test.py|scripts/uptime_check.py) ;;
       dashboard/*|.streamlit/*|scripts/brand_streamlit.py|scripts/check_dashboard.py) dashboard=dashboard ;;
@@ -47,9 +47,6 @@ ensure_secrets() {
   fi
 }
 
-# Caddy reads its config only when its container starts, and the container keeps the file it started with even
-# after git replaces it. If the config Caddy is running differs from the repository's, recreate just Caddy;
-# the pipeline keeps running. Checked on every run, so it also catches up after a missed restart.
 # The simulation used to replay seed 706 after every restart. Unset, each restart simulates a new, never-seen
 # fleet (the producer logs which seed). Only the old default is changed; any other value someone set is kept.
 retire_fixed_seed() {
@@ -60,6 +57,9 @@ retire_fixed_seed() {
   fi
 }
 
+# Caddy reads its config only when its container starts, and the container keeps the file it started with even
+# after git replaces it. If the config Caddy is running differs from the repository's, recreate just Caddy;
+# the pipeline keeps running. Checked on every run, so it also catches up after a missed restart.
 sync_proxy() {
   local compose=(docker compose -f docker-compose.yml -f deploy/vps/compose.vps.yml)
   [ -n "$("${compose[@]}" ps -q caddy 2>/dev/null)" ] || return 0
@@ -84,7 +84,12 @@ main() {
     echo "No passing test run on main yet; nothing to deploy."
     return 0
   fi
-  current=$(git rev-parse HEAD)
+  # The last commit that deployed completely. The checkout alone can't tell: git moves to the new commit before
+  # the rebuild, so a failed rebuild (a registry or network blip) would otherwise never be retried.
+  # Until the first deploy writes it, the checkout is the deployed commit: record it before git moves.
+  local state=.git/deployed-commit   # inside .git, which git never tracks
+  [ -s "$state" ] || git rev-parse HEAD > "$state"
+  current=$(cat "$state")
   if [ "$sha" = "$current" ] && [ "${1:-}" != "--force" ]; then
     return 0
   fi
@@ -107,6 +112,7 @@ main() {
     *) "${compose[@]}" up -d --build --no-deps $scope ;;   # dashboard and/or flows
   esac
   sync_proxy
+  echo "$sha" > "$state"
   docker image prune -f > /dev/null
   echo "Deployed $sha"
 }

@@ -22,6 +22,7 @@ def scope(*paths):
     (["scripts/real_robot_study.py", "docs/real-robot-results.json", "requirements-dev.txt"], "none"),
     (["scripts/scale_test.py", ".github/workflows/scale-test.yml", "docs/scale-test.md"], "none"),
     (["scripts/uptime_check.py", ".github/workflows/uptime.yml"], "none"),
+    ([".gitignore", "deploy/vps/update.sh"], "none"),
     (["scripts/evaluate.py", "robotrack/models/fault_classifier.joblib"], "all"),
     (["dashboard/app.py", "README.md"], "dashboard"),
     (["robotrack/api.py"], "all"),
@@ -111,3 +112,55 @@ def test_old_default_seed_is_retired_but_a_chosen_one_is_kept(tmp_path, before, 
                    cwd=tmp_path, check=True, capture_output=True)
     assert env.read_text() == f"POSTGRES_PASSWORD=x\n{after}\nRETENTION_DAYS=14\n"
     assert env.stat().st_mode & 0o777 == 0o600   # still readable only by its owner
+
+
+def test_a_failed_deploy_is_retried_on_the_next_run(tmp_path):
+    """git moves to the new commit before the rebuild, so the script must remember what actually deployed."""
+    def git(*args, cwd):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    origin, server, bin_dir = tmp_path / "origin.git", tmp_path / "server", tmp_path / "bin"
+    git("init", "-q", "--bare", "-b", "main", str(origin), cwd=tmp_path)
+    git("clone", "-q", str(origin), str(server), cwd=tmp_path)
+    (server / "deploy" / "vps").mkdir(parents=True)
+    (server / "deploy" / "vps" / "update.sh").write_text(SCRIPT.read_text())
+    (server / "app.py").write_text("v1\n")
+    git("add", ".", cwd=server)
+    git("commit", "-q", "-m", "v1", cwd=server)
+    git("push", "-q", "origin", "HEAD:main", cwd=server)
+    first = git("rev-parse", "HEAD", cwd=server)
+    work = tmp_path / "work"
+    git("clone", "-q", str(origin), str(work), cwd=tmp_path)
+    (work / "app.py").write_text("v2\n")
+    git("commit", "-qam", "v2", cwd=work)
+    git("push", "-q", "origin", "HEAD:main", cwd=work)
+    second = git("rev-parse", "HEAD", cwd=work)
+
+    # Stand-ins: GitHub reports v2 as the newest passing commit; docker fails while FAIL_BUILD exists.
+    bin_dir.mkdir()
+    (bin_dir / "curl").write_text(f'#!/bin/sh\necho \'{{"workflow_runs": [{{"head_sha": "{second}"}}]}}\'\n')
+    (bin_dir / "docker").write_text(f'#!/bin/sh\necho "docker $*" >> {tmp_path}/docker.log\n'
+                                    f'case "$*" in *build*) [ -e {tmp_path}/FAIL_BUILD ] && exit 1 ;; esac\nexit 0\n')
+    for tool in ("curl", "docker"):
+        (bin_dir / tool).chmod(0o755)
+    env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path)}
+
+    def deploy():
+        return subprocess.run(["bash", str(server / "deploy" / "vps" / "update.sh")], env=env,
+                              capture_output=True, text=True)
+
+    (tmp_path / "FAIL_BUILD").touch()
+    assert deploy().returncode != 0                                    # the rebuild fails...
+    assert git("rev-parse", "HEAD", cwd=server) == second             # ...after git already moved to v2
+    assert (server / ".git" / "deployed-commit").read_text().strip() == first   # but v1 is still what runs
+
+    (tmp_path / "FAIL_BUILD").unlink()
+    retry = deploy()                                                   # the next run tries again
+    assert retry.returncode == 0, retry.stderr
+    assert f"Deploying {second} (was {first}), scope: all" in retry.stdout
+    assert (server / ".git" / "deployed-commit").read_text().strip() == second
+
+    builds = (tmp_path / "docker.log").read_text().count("--build")
+    assert deploy().stdout == ""                                       # then nothing more to do
+    assert (tmp_path / "docker.log").read_text().count("--build") == builds

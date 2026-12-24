@@ -401,7 +401,7 @@ The live dashboard runs on a small Linux server (x86 or ARM64; tested on both in
 
 - **Always on:** every container restarts automatically, including after a server reboot.
 - **Bounded storage:** a retention service prunes raw and derived rows older than 14 days (`RETENTION_DAYS`), so the dashboard's *Events, last 14 days* figure levels off at about 14 million. All-time pruned totals are kept in `pipeline_totals`. Kafka keeps 24 hours of messages, and container logs are size-capped.
-- **Continuous deployment:** every 5 minutes the server asks GitHub for the newest commit on `main` whose tests passed and deploys it if it is new ([deploy/vps/update.sh](deploy/vps/update.sh)). It restarts only what changed: a dashboard change rebuilds just the dashboard and a change to the nightly checks just the Prefect flow, while the stream keeps running; documentation changes restart nothing. No deployment keys are stored in GitHub, and the server accepts no inbound deploy connections.
+- **Continuous deployment:** every 5 minutes the server asks GitHub for the newest commit on `main` whose tests passed and deploys it if it is new ([deploy/vps/update.sh](deploy/vps/update.sh)). It restarts only what changed: a dashboard change rebuilds just the dashboard and a change to the nightly checks just the Prefect flow, while the stream keeps running; documentation changes restart nothing. A deploy that fails partway (a registry or network outage during the build) is retried on the next run. No deployment keys are stored in GitHub, and the server accepts no inbound deploy connections.
 
 Server setup is one command ([deploy/vps/setup.sh](deploy/vps/setup.sh)); step-by-step instructions are in [docs/deployment.md](docs/deployment.md).
 
