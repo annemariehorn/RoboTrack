@@ -64,6 +64,13 @@ class OpenOrders(BaseModel):
     open: int
 
 
+class FleetMinute(BaseModel):
+    minute: datetime
+    mean_temperature_c: float = Field(description="Mean motor temperature across the fleet's joints")
+    power_w: float = Field(description="Each joint's mean power that minute, summed over the fleet")
+    joints_alerting: int = Field(description="Joints with an alert open at some point that minute")
+
+
 class Fleet(BaseModel):
     latest_reading: datetime | None
     latest_result: datetime | None
@@ -73,6 +80,8 @@ class Fleet(BaseModel):
     five_minutes_earlier: list[EarlierReading]
     model_states: list[ModelState] = Field(description="Newest model results of each joint")
     open_work_orders: list[OpenOrders]
+    history: list[FleetMinute] = Field(default=[], description="The fleet minute by minute over the last 30 "
+                                                               "minutes of data, oldest first")
 
 
 class JointSummary(BaseModel):
@@ -164,6 +173,9 @@ class WorkOrders(BaseModel):
     median_seconds_open_7d: float | None
     causes_7d: list[CauseCount]
     latest: list[WorkOrder] = Field(description="The 30 newest work orders")
+    opened_per_hour_24h: list[int] = Field(default=[], description="Work orders opened in each of the last 24 "
+                                                                   "hours, oldest first; each hour ends a whole "
+                                                                   "number of hours before now")
 
 
 class NightlyDay(BaseModel):

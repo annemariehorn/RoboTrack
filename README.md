@@ -251,9 +251,9 @@ All the dashboard's data comes from a small [FastAPI](https://fastapi.tiangolo.c
 
 | Endpoint | Returns |
 |---|---|
-| `GET /api/fleet` | Every joint's newest reading and model state, open work orders per robot, fleet totals |
+| `GET /api/fleet` | Every joint's newest reading and model state, open work orders per robot, fleet totals, and the fleet minute by minute over the last 30 minutes |
 | `GET /api/robots/{robot_id}?joint=J2&minutes=5` | One joint's readings and model results over the last 1–30 minutes, and every joint's latest state |
-| `GET /api/work-orders` | The 30 newest work orders, 7-day totals and causes |
+| `GET /api/work-orders` | The 30 newest work orders, 7-day totals and causes, and work orders opened per hour over the last day |
 | `GET /api/nightly-checks` | The last 7 nightly model-health and data-quality reports |
 | `GET /api/pipeline` | Throughput, how long a reading takes to reach each table, and messages set aside in the last 24 hours |
 | `GET /api/real-robot` | The real-robot replay: its newest 40 cycles and how the detector did over the last 24 hours |

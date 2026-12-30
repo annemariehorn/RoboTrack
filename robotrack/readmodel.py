@@ -53,7 +53,31 @@ def fleet(db):
     return {"latest_reading": latest["reading"], "latest_result": latest["result"],
             "stored_readings": _stored_readings(db), "readings_last_minute": last_minute,
             "readings": readings, "five_minutes_earlier": earlier, "model_states": states,
-            "open_work_orders": open_orders}
+            "open_work_orders": open_orders, "history": _fleet_history(db, latest["reading"])}
+
+
+def _fleet_history(db, latest):
+    """The fleet minute by minute over the last 30 minutes of data: mean motor temperature, total power (each
+    joint's mean power that minute, summed) and how many joints had an alert open. Oldest minute first."""
+    return _rows(db, """
+        WITH joint_minutes AS (
+            SELECT date_trunc('minute', timestamp) AS minute, robot_id, joint_id,
+                   avg(motor_temperature_c) AS temperature, avg(power_w) AS power
+            FROM robot_telemetry
+            WHERE timestamp > %(latest)s::timestamptz - interval '30 minutes'
+            GROUP BY 1, 2, 3),
+        fleet_minutes AS (
+            SELECT minute, avg(temperature) AS mean_temperature_c, sum(power) AS power_w
+            FROM joint_minutes GROUP BY minute),
+        alerts AS (
+            SELECT date_trunc('minute', timestamp) AS minute,
+                   count(DISTINCT robot_id || '/' || joint_id) FILTER (WHERE alert_active) AS joints_alerting
+            FROM robot_analytics
+            WHERE timestamp > %(latest)s::timestamptz - interval '30 minutes'
+            GROUP BY 1)
+        SELECT f.minute, f.mean_temperature_c, f.power_w, coalesce(a.joints_alerting, 0) AS joints_alerting
+        FROM fleet_minutes f LEFT JOIN alerts a USING (minute)
+        ORDER BY f.minute""", {"latest": latest})
 
 
 def robot(db, robot_id, joint_id, minutes):
@@ -108,7 +132,14 @@ def work_orders(db):
     causes = _rows(db, """
         SELECT coalesce(cause, 'unknown') AS cause, count(*) AS work_orders FROM work_orders
         WHERE opened_at > now() - interval '7 days' GROUP BY 1 ORDER BY 2""")
-    return {**stats, "causes_7d": causes, "latest": latest}
+    hours_ago = _rows(db, """
+        SELECT floor(extract(epoch FROM now() - opened_at) / 3600)::int AS hours_ago, count(*) AS n
+        FROM work_orders WHERE opened_at > now() - interval '24 hours' GROUP BY 1""")
+    per_hour = [0] * 24
+    for row in hours_ago:
+        if 0 <= row["hours_ago"] < 24:
+            per_hour[23 - row["hours_ago"]] = row["n"]
+    return {**stats, "causes_7d": causes, "latest": latest, "opened_per_hour_24h": per_hour}
 
 
 def nightly_checks(db):

@@ -34,7 +34,8 @@ def fleet_data(db):
              "model_count": 100, "alert_active": False}
     return {"latest_reading": NOW, "latest_result": NOW, "stored_readings": 1000, "readings_last_minute": 720,
             "readings": [reading], "five_minutes_earlier": [], "model_states": [state],
-            "open_work_orders": [{"robot_id": "ROBOT-01", "open": 1}]}
+            "open_work_orders": [{"robot_id": "ROBOT-01", "open": 1}],
+            "history": [{"minute": NOW, "mean_temperature_c": 40.0, "power_w": 262.0, "joints_alerting": 1}]}
 
 
 def test_bad_robot_joint_or_window_is_rejected(client):
@@ -63,6 +64,17 @@ def test_response_shape(client, monkeypatch):
     body = client.get("/api/fleet").json()
     assert body["readings"][0]["timestamp"] == "2026-12-21T12:00:00Z"
     assert body["open_work_orders"] == [{"robot_id": "ROBOT-01", "open": 1}]
+    assert body["history"] == [{"minute": "2026-12-21T12:00:00Z", "mean_temperature_c": 40.0, "power_w": 262.0,
+                                "joints_alerting": 1}]
+
+
+def test_work_orders_shape(client, monkeypatch):
+    per_hour = [11] * 23 + [9]
+    monkeypatch.setattr(api.readmodel, "work_orders", lambda db: {
+        "open": 1, "opened_last_24h": 262, "judged_7d": 1900, "correct_7d": 1860, "median_seconds_open_7d": 166.0,
+        "causes_7d": [{"cause": "gear_backlash", "work_orders": 489}], "latest": [], "opened_per_hour_24h": per_hour})
+    body = client.get("/api/work-orders").json()
+    assert body["opened_per_hour_24h"] == per_hour and body["causes_7d"][0]["work_orders"] == 489
 
 
 def test_database_down_gives_503(client, monkeypatch, caplog):

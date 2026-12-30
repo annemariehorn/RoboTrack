@@ -46,9 +46,9 @@ jobs:
       - name: The API serves live data, only allows reads, and the dashboard has no database password
         run: |
           curl -fsS http://127.0.0.1:8000/api/health | grep -q '"status":"ok"'
-          curl -fsS http://127.0.0.1:8000/api/fleet | python3 -c "import json, sys; d = json.load(sys.stdin); assert len(d['readings']) == 24, d"
+          curl -fsS http://127.0.0.1:8000/api/fleet | python3 -c "import json, sys; d = json.load(sys.stdin); assert len(d['readings']) == 24 and d['history'], d"
           curl -fsS "http://127.0.0.1:8000/api/robots/ROBOT-01?joint=J2&minutes=5" | grep -q '"joint_id":"J2"'
-          curl -fsS http://127.0.0.1:8000/api/work-orders > /dev/null && curl -fsS http://127.0.0.1:8000/api/nightly-checks > /dev/null
+          curl -fsS http://127.0.0.1:8000/api/work-orders | python3 -c "import json, sys; assert len(json.load(sys.stdin)['opened_per_hour_24h']) == 24" && curl -fsS http://127.0.0.1:8000/api/nightly-checks > /dev/null
           curl -fsS http://127.0.0.1:8000/api/docs | grep -q swagger
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8000/api/fleet)" = 405
           docker compose exec -T dashboard sh -c 'test -z "$POSTGRES_PASSWORD" && test -z "$POSTGRES_READER_PASSWORD"'
