@@ -107,6 +107,9 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--teal); outline-
 
 /* Fleet: needs attention and robot cards */
 .st-key-att_card { background: #fff; border-radius: 24px; gap: 0 !important; overflow: hidden; }
+/* Streamlit gives each markdown block a -16px bottom margin: here it let each row overlap the one above and cut
+   16px off the click area and the last row. */
+.st-key-att_card [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
 .att-title { padding: 20px 24px; font-size: 20px; font-weight: 700; }
 .att-row { display: flex; gap: 16px; align-items: center; padding: 16px 24px; border-top: 1px solid var(--line); }
 .att-group { padding: 14px 24px 8px; border-top: 1px solid var(--line); font-size: 13px; font-weight: 600;
