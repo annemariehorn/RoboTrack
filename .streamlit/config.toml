@@ -1,14 +1,14 @@
 [theme]
-base = "dark"
-primaryColor = "#E8E145"
-backgroundColor = "#0B0B0B"
-secondaryBackgroundColor = "#1A1A1A"
-textColor = "#F2F2EE"
+base = "light"
+primaryColor = "#0F766E"
+backgroundColor = "#F5F5F7"
+secondaryBackgroundColor = "#E8E8ED"
+textColor = "#1D1D1F"
 font = "sans serif"
 
 [server]
 headless = true
-# Serves dashboard/static/ (the hero image) at /app/static/.
+# Serves dashboard/static/ (the robot image) at /app/static/.
 enableStaticServing = true
 
 [client]

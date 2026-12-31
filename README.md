@@ -223,21 +223,16 @@ When an alert opens, continues or clears, the analytics consumer publishes it to
 
 ## Dashboard
 
-The Streamlit application reads everything through the [API](#read-only-api) and refreshes automatically every two seconds using Streamlit fragments, in a dark, single-accent design that works on desktop and mobile. It displays:
+The Streamlit application reads everything through the [API](#read-only-api) and refreshes each section every few seconds using Streamlit fragments, in a light design that works on desktop and mobile. From top to bottom it shows:
 
-- A banner with a rendered image of the robot cell and a live callout for ROBOT-01's shoulder joint.
-- Five summary numbers with short-term trends: events in the last 14 days (plus events in the last minute), active robots, fleet power, mean motor temperature, and flagged joints.
-- Four clickable robot status cards (Normal, Calibrating, Anomaly or Stale) with temperature, power and open work orders. Clicking a card opens that robot below.
-- A **live robot view**: the selected arm drawn in 2D and posed from its latest joint angles, with each joint ringed by its status (green, amber when either detector is past half its alert level, pulsing red while an alert is open) and the classifier's likely cause for the selected joint. Clicking a joint selects it for the charts. It is a custom Streamlit component written in TypeScript ([dashboard/robot_view](dashboard/robot_view)), animating between readings in the browser.
-- A **Maintenance** section: open work orders, work orders in the last 24 hours, diagnosis accuracy against the simulator's ground truth, median time open, the latest work orders (each with cause, confidence, severity, recommended action and whether the diagnosis was right; click one to inspect that joint), and a chart of causes over the last 7 days.
-- Pill selectors for robot, joint and time window.
-- A section bar that stays at the top while scrolling, with links to each part of the page.
-- Seven detail charts: motor temperature with rolling mean, joint position, torque by joint, vibration (10-second means) with rolling RMS, predicted versus observed vibration, the cumulative anomaly score against its alert threshold, and the classifier's fault probability against its alert level.
-- Expandable tables of the latest persisted derived results and raw readings.
-- A **Nightly checks** panel: the last seven nightly reports, with faults caught, right cause, median time to a work order, false work orders and the day's data checks.
-- A **Real robot** panel: the [live replay](#real-robot-data) of recorded cycles from a real robot arm, each scored against the alarm threshold.
-- An animated pipeline diagram with live throughput, how long a reading takes to reach the raw and derived tables, and how many messages were set aside in the last 24 hours.
-- Explicit stale-data and data-unavailable states rather than invented readings.
+- A header that stays at the top of the window, with links to each section, the joint being inspected, an alert label while any work order is open, and a *Live*, *Stale* or *Offline* status.
+- The headline results of the 24-hour held-out test beside four live tiles: joints on alert, work orders in the last 24 hours (with a bar per hour), mean motor temperature and fleet power, each with its change over 5 minutes and a 30-minute trend.
+- **Fleet**: what needs attention (open work orders, the latest nightly warnings, alerts resolved in the last 10 minutes) and a card per robot with one status dot per joint. Normal is a filled dot, *watch* a ring (either detector past half its alert level), and an open alert a dot inside a ring, so status never depends on colour alone. Clicking a row or card opens that robot and joint in Robot detail.
+- **Maintenance**: the newest work orders, each with its cause, confidence, duration and whether the cause was right against the simulator's ground truth, and the last 7 days by cause.
+- **Robot detail**: robot and time-window selectors, a banner for the joint's state (alert, recovering, normal, warming up or waiting), a **live robot view**, the joint's signals and both detectors. The robot view is a custom Streamlit component written in TypeScript ([dashboard/robot_view](dashboard/robot_view)): the arm is posed from its latest joint angles and animates between readings, and the list beside it shows every joint's temperature, mean torque and anomaly score. Clicking a joint on either selects it. The charts show motor temperature, vibration against the forecast (red while flagged), the range of motion, the cumulative anomaly score against its alarm level and the classifier's smoothed fault probability against its alert level, with a line marking when the alert opened. Expandable tables hold the latest derived results and raw readings.
+- **Real robot**: the [live replay](#real-robot-data) of recorded cycles from a real robot arm: faults caught and false alarms over 24 hours, the latest cycle, and the last 40 cycles' scores against the alarm threshold.
+- **Pipeline**: how a reading travels to the page, a system health panel judged from how fresh each table's data is (amber when a step falls behind, red when it stops), and the last seven nightly reports.
+- Explicit starting, stale and data-unavailable states rather than invented readings.
 
 The interface font is [Manrope](https://github.com/sharanda/manrope) (SIL Open Font License, see `dashboard/assets/`), bundled so visitors' browsers make no third-party requests.
 
@@ -400,7 +395,7 @@ A separate [scale test](docs/scale-test.md) workflow runs on demand. It steps th
 The live dashboard runs on a small Linux server (x86 or ARM64; tested on both in CI) using the same `docker-compose.yml` as above, plus [deploy/vps/compose.vps.yml](deploy/vps/compose.vps.yml), which adds [Caddy](https://caddyserver.com/) as an HTTPS reverse proxy with an automatically renewed Let's Encrypt certificate. Caddy is the only service reachable from the internet: it sends `/api` to the API and everything else to the dashboard. Kafka, PostgreSQL and the API and Streamlit ports stay private, and a firewall allows only SSH, HTTP and HTTPS. Database passwords are generated on the server and never committed.
 
 - **Always on:** every container restarts automatically, including after a server reboot.
-- **Bounded storage:** a retention service prunes raw and derived rows older than 14 days (`RETENTION_DAYS`), so the dashboard's *Events, last 14 days* figure levels off at about 14 million. All-time pruned totals are kept in `pipeline_totals`. Kafka keeps 24 hours of messages, and container logs are size-capped.
+- **Bounded storage:** a retention service prunes raw and derived rows older than 14 days (`RETENTION_DAYS`), so the stored-readings count in `/api/fleet` levels off at about 14 million. All-time pruned totals are kept in `pipeline_totals`. Kafka keeps 24 hours of messages, and container logs are size-capped.
 - **Continuous deployment:** every 5 minutes the server asks GitHub for the newest commit on `main` whose tests passed and deploys it if it is new ([deploy/vps/update.sh](deploy/vps/update.sh)). It restarts only what changed: a dashboard change rebuilds just the dashboard and a change to the nightly checks just the Prefect flow, while the stream keeps running; documentation changes restart nothing. A deploy that fails partway (a registry or network outage during the build) is retried on the next run. No deployment keys are stored in GitHub, and the server accepts no inbound deploy connections.
 
 Server setup is one command ([deploy/vps/setup.sh](deploy/vps/setup.sh)); step-by-step instructions are in [docs/deployment.md](docs/deployment.md).
@@ -414,9 +409,9 @@ robotrack/realdata.py    Live replay of real robot data (voraus-AD); shares robo
 robotrack/flows.py       Prefect flow: nightly model health and data quality (logic in health.py)
 robotrack/models/        Trained fault classifier
 database/init.sql        Typed PostgreSQL schema and indexes
-dashboard/app.py         Streamlit application
+dashboard/app.py         Streamlit application (styles in dashboard/style.css)
 dashboard/robot_view/    Live robot view: TypeScript Streamlit component
-dashboard/static/        Banner image (served by Streamlit)
+dashboard/static/        Robot image (served by Streamlit)
 scripts/train_classifier.py  Train the fault classifier
 scripts/evaluate.py      Reproducible evaluation on held-out seeds
 scripts/fault_signatures.py  Fault signatures and feature importance for the engineering notes

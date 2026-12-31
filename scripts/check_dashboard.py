@@ -9,12 +9,15 @@ APP = Path(__file__).resolve().parents[1] / "dashboard" / "app.py"   # newer Str
 def main():
     app = AppTest.from_file(str(APP), default_timeout=30).run()
     assert not app.exception, app.exception
-    assert len(app.metric) >= 3, "Missing live KPIs"
-    assert len(app.get("plotly_chart")) >= 3, "Missing domain charts"
-    assert any("last 14 days" in m.label for m in app.metric), "Missing the 14-day events KPI"
-    assert any("Open work orders" in m.label for m in app.metric), "Missing the maintenance section"
-    assert any("Faults caught, 24 h" in m.label for m in app.metric), "Missing the real-robot panel"
-    print(f"PASS: {len(app.metric)} live metrics, {len(app.get('plotly_chart'))} charts, no app exceptions")
+    page = " ".join(m.value for m in app.markdown)
+    charts = app.get("plotly_chart")
+    assert len(charts) >= 3, "Missing robot detail charts"
+    for text, what in (("Joints on alert", "live overview tiles"), ("Needs attention", "the fleet section"),
+                       ("Last 7 days", "the maintenance section"), ("of faults caught, last 24 hours", "the real-robot panel"),
+                       ("System health", "the pipeline section")):
+        assert text in page, f"Missing {what}"
+    assert "Live data is unavailable" not in page, "The page could not reach the API"
+    print(f"PASS: {len(charts)} charts, every section present, no app exceptions")
 
 
 if __name__ == "__main__":

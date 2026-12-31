@@ -78,7 +78,7 @@ Open https://robotrack.annemariehorn.com. The HTTPS certificate is issued automa
 
 ## Storage
 
-At the default rate the pipeline produces about 1 million events per day. The retention service deletes raw and derived rows older than `RETENTION_DAYS` (14 by default, set in `.env`) and records them in the `pipeline_totals` table, so the dashboard's **Events, last 14 days** figure stays exact and levels off once two weeks of data are stored. Kafka keeps 24 hours of messages, and each container's logs are capped at 30 MB. Two weeks of data takes about 25 GB including the operating system: the live server's 45 GB Oracle disk sits near 55% once full (a 40 GB Hetzner disk also fits), and usage stays flat after that because PostgreSQL reuses the space of pruned rows.
+At the default rate the pipeline produces about 1 million events per day. The retention service deletes raw and derived rows older than `RETENTION_DAYS` (14 by default, set in `.env`) and records them in the `pipeline_totals` table, so the stored-readings count the API reports stays exact and levels off once two weeks of data are stored. Kafka keeps 24 hours of messages, and each container's logs are capped at 30 MB. Two weeks of data takes about 25 GB including the operating system: the live server's 45 GB Oracle disk sits near 55% once full (a 40 GB Hetzner disk also fits), and usage stays flat after that because PostgreSQL reuses the space of pruned rows.
 
 ## Moving to another host
 
