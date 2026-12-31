@@ -12,6 +12,8 @@ TITLE = "RoboTrack | Robot fleet monitoring"
 DESCRIPTION = ("Simulated industrial robot telemetry streamed through Apache Kafka into PostgreSQL, "
                "with anomaly detection, an ML fault classifier and maintenance work orders.")
 URL = "https://robotrack.annemariehorn.com"
+IMAGE = URL + "/app/static/og.png"  # dashboard/static/og.png, 1200 x 630, served by Streamlit's static serving
+IMAGE_ALT = "RoboTrack: condition monitoring for a robot fleet, with a six-axis robot arm"
 
 
 def brand(index):
@@ -25,7 +27,12 @@ def brand(index):
             f'    <meta property="og:title" content="{t}" />\n'
             f'    <meta property="og:description" content="{d}" />\n'
             f'    <meta property="og:url" content="{URL}" />\n'
-            f'    <meta name="twitter:card" content="summary" />')
+            f'    <meta property="og:image" content="{IMAGE}" />\n'
+            f'    <meta property="og:image:width" content="1200" />\n'
+            f'    <meta property="og:image:height" content="630" />\n'
+            f'    <meta property="og:image:alt" content="{html.escape(IMAGE_ALT)}" />\n'
+            f'    <meta name="twitter:card" content="summary_large_image" />\n'
+            f'    <meta name="twitter:image" content="{IMAGE}" />')
     if "<title>Streamlit</title>" not in text:
         raise SystemExit(f"Unexpected Streamlit index.html layout: {index}")
     index.write_text(text.replace("<title>Streamlit</title>", head, 1))

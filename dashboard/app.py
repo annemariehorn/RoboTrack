@@ -18,7 +18,7 @@ import streamlit.components.v1 as components
 from plotly.subplots import make_subplots
 
 from brand import favicon, lockup
-from robotrack.analytics import ALARM_THRESHOLD, ALERT_ML_PROBABILITY, WARMUP
+from robotrack.analytics import ALARM_THRESHOLD, ALERT_ML_PROBABILITY, SCORE_CAP, WARMUP
 from robotrack.generator import JOINTS, ROBOTS
 from robotrack.maintenance import label as cause_label
 from robot_view import robot_view
@@ -370,7 +370,8 @@ def banner(tone, eyebrow, text=None, title=None, detail=None):
 def att_icon(kind):
     paths = {"bad": ('#FFEBEC', RED, '<path d="M12 3 2 20h20Z"/><path d="M12 10v4M12 17h.01"/>'),
              "warn": ('#FFF1E5', "#B64400", '<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5h.01"/>'),
-             "ok": ('#E8F5EC', "#1E7A35", '<path d="m5 12 5 5 9-10"/>')}
+             "ok": ('#E8F5EC', "#1E7A35", '<path d="m5 12 5 5 9-10"/>'),
+             "idle": ('#F0F0F2', "#6E6E73", '<path d="M6 12h12"/>')}
     bg, stroke, d = paths[kind]
     return (f'<span class="ic" style="background: {bg}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" '
             f'stroke="{stroke}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{d}</svg></span>')
@@ -403,16 +404,20 @@ def attention_rows(fleet, orders, nightly):
             kind = "failed check" if failed else "warning"
             rows.append(dict(kind="warn", small=f"Nightly checks · {pd.Timestamp(day):%b %-d}",
                              text=f"{plural(len(issues), kind)} · {check_headline(issues[0])}", pill=("bad" if failed else "warn",
-                             "Failed" if failed else "Warning"), go="View checks ›", href="#pipeline"))
+                             "Failed" if failed else "Warning"), go="View checks ›", href="#nightly"))
     resolved = []
     recent = wo[(wo.status != "open") & (wo.closed_at > t - pd.Timedelta(10, unit="min"))] if not wo.empty else wo
     for o in list(recent.itertuples())[:2]:
         state = states.get((o.robot_id, o.joint_id))
         watching = state is not None and joint_status(state) == "watch"
         cause = cause_label(o.cause) if isinstance(o.cause, str) and o.cause != "none" else "Alert"
-        resolved.append(dict(kind="ok", small=f"{joint_label(o.robot_id, o.joint_id)} · WO-{o.number}",
-                             text=f"{cause} resolved at {hms(o.closed_at)} UTC" + (", joint still on watch" if watching else ""),
-                             pill=("ok", "Resolved"), go="View joint ›", robot=o.robot_id, joint=o.joint_id))
+        done = o.status == "resolved"
+        resolved.append(dict(kind="ok" if done else "idle", small=f"{joint_label(o.robot_id, o.joint_id)} · WO-{o.number}",
+                             text=(f"{cause} resolved at {hms(o.closed_at)} UTC" if done else
+                                   f"{cause} alert interrupted by a restart at {hms(o.closed_at)} UTC")
+                             + (", joint still on watch" if watching else ""),
+                             pill=("ok", "Resolved") if done else ("idle", "Interrupted"), go="View joint ›",
+                             robot=o.robot_id, joint=o.joint_id))
     last = wo[wo.status != "open"].closed_at.max() if not wo.empty and (wo.status != "open").any() else None
     return rows, resolved, last
 
@@ -470,7 +475,7 @@ def overview():
             show(f'<div class="att-row">{att_icon("ok")}<div class="what"><b>Nothing needs attention</b>'
                     f'<small>All {ALL_JOINTS} joints are reading normally.{closed}</small></div></div>')
         if resolved:
-            rows = rows + [dict(group="Resolved in the last 10 minutes")] + resolved
+            rows = rows + [dict(group="Closed in the last 10 minutes")] + resolved
         for i, r in enumerate(rows):
             if "group" in r:
                 show(f'<div class="att-group">{r["group"]}</div>')
@@ -508,7 +513,9 @@ def wo_row(o, t):
         status, outcome = '<span class="pill bad">Open</span>', f'<span style="color: {MUTED}">Pending</span>'
         lasted = (t - o.opened_at).total_seconds()
     else:
-        status, lasted = "Resolved" if o.status == "resolved" else "Closed", (o.closed_at - o.opened_at).total_seconds()
+        status = ("Resolved" if o.status == "resolved" else
+                  '<span title="Its alert stopped updating, usually because the system restarted mid-alert">Interrupted</span>')
+        lasted = (o.closed_at - o.opened_at).total_seconds()
         if o.simulated_fault in (None, "none"):
             outcome = '<span class="miss">False alarm</span>'
         elif o.simulated_fault == o.cause:
@@ -616,6 +623,17 @@ def runs(mask):
     return i
 
 
+TICKS = {2: (30_000, "%H:%M:%S"), 5: (60_000, "%H:%M"), 10: (120_000, "%H:%M"), 30: (300_000, "%H:%M")}
+
+
+def window_ticks(fig, minutes):
+    """The same time ticks on every Robot detail chart: every 30 s for 2 min, 1 min for 5, 2 for 10, 5 for 30."""
+    dtick, fmt = TICKS.get(minutes, (None, "%H:%M"))
+    if dtick:
+        fig.update_xaxes(dtick=dtick, tick0="2000-01-01", tickformat=fmt, tickformatstops=[])
+    return fig
+
+
 def signals_figure(readings, results, alert_at):
     fig = make_subplots(rows=3, cols=1, shared_xaxes=True, vertical_spacing=0.2)
     shown, results = gapped(readings), gapped(results) if not results.empty else results
@@ -685,7 +703,8 @@ def score_figure(r, alert_at):
                   annotation_font=dict(color=RED, size=12))
     start = runs(r.anomaly_score >= ALARM_THRESHOLD)
     note = (f"Over the alarm level since {hms(r.timestamp.iloc[start])}" if start is not None else
-            f"Peak {r.anomaly_score.max():.1f} in this window · alarm at {ALARM_THRESHOLD:.0f}")
+            (f"Peak {SCORE_CAP:.0f}, the score's cap · alarm at {ALARM_THRESHOLD:.0f}" if r.anomaly_score.max() >= SCORE_CAP
+             else f"Peak {r.anomaly_score.max():.1f} in this window · alarm at {ALARM_THRESHOLD:.0f}"))
     style(fig, 280)
     fig.update_layout(margin=dict(l=48, r=12, t=64, b=28))
     fig.update_yaxes(range=[0, max(ALARM_THRESHOLD * 2, r.anomaly_score.max() * 1.1)])
@@ -828,7 +847,7 @@ def robot_body(robot, joint, minutes):
                 st.rerun(scope="fragment")
     with right:
         with st.container(key="signals"):
-            chart(signals_figure(readings, r, alert_at), "signals_chart")
+            chart(window_ticks(signals_figure(readings, r, alert_at), minutes), "signals_chart")
 
     show('<div class="group-title">Anomaly detection and diagnosis</div>')
     if r.empty:
@@ -836,9 +855,9 @@ def robot_body(robot, joint, minutes):
     else:
         a, b = st.columns(2)
         with a.container(key="score"):
-            chart(score_figure(r, alert_at), "score_chart")
+            chart(window_ticks(score_figure(r, alert_at), minutes), "score_chart")
         with b.container(key="classifier"):
-            chart(classifier_figure(r, alert_at), "classifier_chart")
+            chart(window_ticks(classifier_figure(r, alert_at), minutes), "classifier_chart")
 
     with st.container(key="tables"):
         with st.expander(f"Data tables: latest derived results and raw readings · {robot} {joint}, newest 15 rows each"):
@@ -1027,7 +1046,7 @@ def pipeline():
     left, right = st.columns([1, 2.6])
     show(f'<div class="tile health num"><h3>System health</h3><div class="lead">Judged from how fresh each table\'s data is.'
               f'</div>{health_rows(pipe, real)}</div>', left)
-    show(f'<div class="tile nightly"><h3>Nightly checks</h3><div class="lead">Each night at 00:30 UTC, a scheduled job grades the '
+    show(f'<span id="nightly" class="rt-anchor"></span><div class="tile nightly"><h3>Nightly checks</h3><div class="lead">Each night at 00:30 UTC, a scheduled job grades the '
                f'live fleet\'s day of detections and checks its data.</div>{nightly_table(nightly)}</div>', right)
 
 

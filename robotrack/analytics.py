@@ -10,6 +10,7 @@ from statistics import mean, pstdev
 WINDOW = 20
 WARMUP = 25
 ALPHA = 0.15
+SCORE_CAP = 15.0  # the score stops rising here, so it falls back below the alarm soon after a fault clears
 DRIFT_ALLOWANCE = 0.12  # mm/s
 RESIDUAL_SCALE = 0.09  # mm/s; assumed nominal simulation noise
 ALARM_THRESHOLD = 8.0
@@ -56,7 +57,7 @@ def sequential_vibration(event, previous=None):
     count = previous.model_count + 1
     warm = count <= WARMUP
     score = 0.0 if warm else min(
-        15.0, max(0.0, previous.anomaly_score + (residual - DRIFT_ALLOWANCE) / RESIDUAL_SCALE)
+        SCORE_CAP, max(0.0, previous.anomaly_score + (residual - DRIFT_ALLOWANCE) / RESIDUAL_SCALE)
     )
     baseline = previous.baseline
     # Faults only add vibration, so the baseline always follows readings below the forecast. It refuses only

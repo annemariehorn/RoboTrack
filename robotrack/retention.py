@@ -59,7 +59,15 @@ def prune(db, days, batch=BATCH):
     return deleted
 
 
-def close_stale(db, minutes=10):
+# An open work order is updated with every reading (every 2 seconds) while its alert lasts. One that has gone
+# 3 minutes without an update lost its alert, for example to a restart mid-alert: analytics keeps alert state
+# in memory, so the alert's "cleared" event never comes. The longest stall seen without a restart is 94 s.
+# If updates do resume, the next one reopens the work order.
+STALE_MINUTES = 3
+STALE_CHECK_SECONDS = 30
+
+
+def close_stale(db, minutes=STALE_MINUTES):
     """Close work orders whose alert stopped updating, e.g. because the stream restarted mid-alert."""
     with db.transaction():
         return db.execute(
@@ -85,14 +93,16 @@ def main():
         ensure_schema(db)
         ensure(db)
         log.info("Retention %s", f"{days:g} days" if days > 0 else "disabled")
+        last_prune = None
         while running:
-            if days > 0:
+            if days > 0 and (last_prune is None or time.monotonic() - last_prune >= every):
                 deleted = prune(db, days)
+                last_prune = time.monotonic()
                 if any(deleted.values()):
                     log.info("Pruned %s", deleted)
             if closed := close_stale(db):
                 log.info("Closed %d stale work orders", closed)
-            for _ in range(int(every)):
+            for _ in range(STALE_CHECK_SECONDS):
                 if not running:
                     break
                 time.sleep(1)

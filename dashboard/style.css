@@ -238,6 +238,11 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--teal); outline-
 .t th { text-align: left; font-size: 14px; font-weight: 600; color: var(--muted); padding: 12px 6px; border-bottom: 1px solid var(--line2);
   white-space: nowrap; }
 .t td { padding: 12px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+/* Streamlit's markdown styles draw a full grid on tables: keep only the row rules, like the work-order list,
+   and keep the check names in view while the table scrolls sideways on a phone. */
+.t, .t th, .t td { border-left: 0 !important; border-right: 0 !important; border-top: 0 !important; }
+.t { border: 0 !important; }
+.t th:first-child, .t td:first-child { position: sticky; left: 0; background: #fff; padding-left: 0; z-index: 1; }
 .t tr:last-child td { border-bottom: 0; }
 .t .warnv { color: var(--amber); font-weight: 600; }
 .nightly .foot { font-size: 12px; color: var(--muted); margin-top: 10px; }

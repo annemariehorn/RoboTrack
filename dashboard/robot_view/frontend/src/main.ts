@@ -141,7 +141,7 @@ function paint() {
   if (!args) return;
   const a = args;
   document.getElementById("robot")!.textContent = a.robot;
-  document.getElementById("task")!.textContent = `${a.task} · select a joint on the arm or in the list`;
+  document.getElementById("task")!.textContent = a.task;
   svg.setAttribute("aria-label", `${a.robot} joints J1 to J6. ` + a.joints.map((j) =>
     `${j.id} ${STATUS_TEXT[j.status].toLowerCase()}`).join(", ") + `. ${a.selected} selected`);
   for (const j of a.joints) {
@@ -164,7 +164,8 @@ function paint() {
     rows.appendChild(b);
   }
   document.getElementById("note")!.textContent =
-    `Alarm at a score of ${a.threshold.toFixed(0)}. Torque is the mean over the selected window, in N·m.`;
+    `Select a joint on the arm or in the list. Alarm at a score of ${a.threshold.toFixed(0)}. ` +
+    `Torque is the mean over the selected window, in N·m.`;
 }
 
 onRender<Args>((next) => {
