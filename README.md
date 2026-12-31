@@ -234,7 +234,7 @@ The Streamlit application reads everything through the [API](#read-only-api) and
 - **Pipeline**: how a reading travels to the page, a system health panel judged from how fresh each table's data is (amber when a step falls behind, red when it stops), and the last seven nightly reports.
 - Explicit starting, stale and data-unavailable states rather than invented readings.
 
-The interface font is [Manrope](https://github.com/sharanda/manrope) (SIL Open Font License, see `dashboard/assets/`), bundled so visitors' browsers make no third-party requests.
+The interface font is [Manrope](https://fonts.google.com/specimen/Manrope) (SIL Open Font License, see `dashboard/assets/`), bundled so visitors' browsers make no third-party requests.
 
 The API's queries only scan the newest 30 seconds of each table for the live status cards. The event count is a running total kept in `pipeline_totals` (the storage consumer adds each new row in the same transaction as the insert; the retention service subtracts what it prunes), so it is read from one row instead of counting millions.
 
@@ -435,7 +435,7 @@ RoboTrack demonstrates a full event-driven path from simulated industrial joint 
 ## Credits and licenses
 
 - **Logo.** The RoboTrack logo is based on a design licensed from [Vecteezy](https://www.vecteezy.com) under a Pro license. It is not available for reuse.
-- **Font.** [Manrope](https://github.com/sharanda/manrope), SIL Open Font License ([dashboard/assets/Manrope-OFL.txt](dashboard/assets/Manrope-OFL.txt)).
+- **Font.** [Manrope](https://fonts.google.com/specimen/Manrope), SIL Open Font License ([dashboard/assets/Manrope-OFL.txt](dashboard/assets/Manrope-OFL.txt)).
 - **Real robot data.** [voraus-AD](https://github.com/vorausrobotik/voraus-ad-dataset) (Brockmann, Rudolph, Rosenhahn and Wandt, 2024), CC BY-NC-SA 4.0. It is downloaded when needed and never stored in this repository.
 
 ## Next steps
