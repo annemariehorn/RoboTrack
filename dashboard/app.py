@@ -327,10 +327,15 @@ def tiles(fleet, orders):
     else:
         b = kpi("Work orders, last 24 h", "–", [("Not available right now", "")], "")
 
+    # 5 minutes ago: the readings from that moment, or, if a short pause left none, that minute of the history
+    then_temp = (earlier.motor_temperature_c.mean() if not earlier.empty else
+                 float(history.mean_temperature_c.iloc[-6]) if len(history) >= 6 else None)
+    then_power = (earlier.power_w.sum() if not earlier.empty else
+                  float(history.power_w.iloc[-6]) if len(history) >= 6 else None)
     temp = readings.motor_temperature_c.mean()
-    notes = [resumed] if resumed else [] if not earlier.empty else [("Comparison after 5 minutes of data", "")]
-    if not earlier.empty and not resumed:
-        change = round(temp - earlier.motor_temperature_c.mean(), 1) + 0.0
+    notes = [resumed] if resumed else [] if then_temp is not None else [("Comparison after 5 minutes of data", "")]
+    if then_temp is not None and not resumed:
+        change = round(temp - then_temp, 1) + 0.0
         notes.append((f"{abs(change):.1f} °C cooler than 5 min ago", "") if change < 0 else
                      (f"{change:.1f} °C warmer than 5 min ago", "warm" if change >= 1 else "") if change > 0 else
                      ("Same as 5 min ago", ""))
@@ -338,9 +343,9 @@ def tiles(fleet, orders):
             sparkline(history.mean_temperature_c if not history.empty else [], "#86868B", times=minutes))
 
     power = readings.power_w.sum()
-    notes = [resumed] if resumed else [] if not earlier.empty else [("Comparison after 5 minutes of data", "")]
-    if not earlier.empty and earlier.power_w.sum() and not resumed:
-        change = round((power - earlier.power_w.sum()) / earlier.power_w.sum() * 100, 1) + 0.0
+    notes = [resumed] if resumed else [] if then_power is not None else [("Comparison after 5 minutes of data", "")]
+    if then_power and not resumed:
+        change = round((power - then_power) / then_power * 100, 1) + 0.0
         notes.append((f"{abs(change):.1f}% {'lower' if change < 0 else 'higher'} than 5 min ago", "") if change else
                      ("Same as 5 min ago", ""))
     d = kpi("Fleet power", f"{power:,.0f}<span> W</span>", notes,
@@ -524,7 +529,7 @@ def wo_row(o, t):
             outcome = f'<span class="miss" title="The fault was {cause_label(o.simulated_fault).lower()}">Other cause</span>'
     return (f'<div class="wo-row num"><div><b>WO-{o.number}</b></div><div>{o.robot_id} · {o.joint_id} {JOINT_NAMES[o.joint_id]}</div>'
             f'<div>{cause}</div><div>{hms(o.opened_at)}</div><div>{span(lasted)}</div><div>{status}</div><div>{outcome}</div>'
-            f'<div><span class="go">View joint ›</span></div></div>')
+            f'<div><span class="go"><span class="go-text">View joint </span>›</span></div></div>')
 
 
 def causes_card(orders):
@@ -1027,7 +1032,7 @@ def nightly_table(nightly):
     latest_warn = [c for c in checks if c["day"] == days[-1]["day"] and c["status"] != "pass"]
     foot = (f'<div class="foot">{pd.Timestamp(days[-1]["day"]):%b %-d} · '
             + "; ".join(escape(c["detail"]) for c in latest_warn) + ".</div>") if latest_warn else ""
-    return f'<table class="t num"><tr><th>Check</th>{head}</tr>{body}</table>{foot}'
+    return f'<div class="tscroll"><table class="t num"><tr><th>Check</th>{head}</tr>{body}</table></div>{foot}'
 
 
 @st.fragment(run_every=5)

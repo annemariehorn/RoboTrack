@@ -154,10 +154,12 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--teal); outline-
 /* Maintenance */
 .st-key-wo_card { background: #fff; border-radius: 24px; padding: 12px 16px; gap: 0 !important; }
 .st-key-wo_list { gap: 0 !important; }
-.wo-row { display: grid; grid-template-columns: 86px minmax(0, 1.2fr) minmax(0, 1fr) 116px 98px 84px 100px 96px;
+.wo-row { display: grid; grid-template-columns: 86px minmax(0, 1.2fr) minmax(0, 1fr) 110px 90px 96px 94px 86px;
   align-items: center; font-size: 14px;
   border-bottom: 1px solid var(--line); }
 .wo-row > div { padding: 14px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* the joint and the cause wrap on narrower screens rather than being cut off */
+.wo-row > div:nth-child(2), .wo-row > div:nth-child(3) { white-space: normal; overflow-wrap: anywhere; }
 .wo-row.head > div { font-weight: 600; color: var(--muted); padding: 12px 6px; }
 .wo-row.head { border-bottom-color: var(--line2); }
 .wo-row b { font-weight: 600; }
@@ -233,7 +235,8 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--teal); outline-
 .health .r:last-child { border-bottom: 0; }
 .health .r b { font-weight: 600; } .health .r .ok { color: var(--green); } .health .r .warn { color: var(--amber); }
 .health .r .bad { color: var(--red); }
-.nightly { padding: 24px; overflow-x: auto; }
+.nightly { padding: 24px; }
+.tscroll { overflow-x: auto; }   /* only the table scrolls sideways on a phone; the heading stays put */
 .t { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; margin-top: 12px; }
 .t th { text-align: left; font-size: 14px; font-weight: 600; color: var(--muted); padding: 12px 6px; border-bottom: 1px solid var(--line2);
   white-space: nowrap; }
@@ -242,7 +245,8 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--teal); outline-
    and keep the check names in view while the table scrolls sideways on a phone. */
 .t, .t th, .t td { border-left: 0 !important; border-right: 0 !important; border-top: 0 !important; }
 .t { border: 0 !important; }
-.t th:first-child, .t td:first-child { position: sticky; left: 0; background: #fff; padding-left: 0; z-index: 1; }
+.t th:first-child, .t td:first-child { position: sticky; left: 0; background: #fff; padding-left: 0; padding-right: 14px;
+  z-index: 1; }
 .t tr:last-child td { border-bottom: 0; }
 .t .warnv { color: var(--amber); font-weight: 600; }
 .nightly .foot { font-size: 12px; color: var(--muted); margin-top: 10px; }
@@ -252,6 +256,12 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--teal); outline-
   padding-top: 12px; margin-top: 6px; }
 
 /* Phones: Streamlit stacks columns below 640 px, so the custom layouts switch at the same width. */
+/* On laptop widths the link column shrinks to its arrow (the whole row is the link), so the joint and the
+   cause fit on one line. */
+@media (min-width: 641px) and (max-width: 1399px) {
+  .wo-row { grid-template-columns: 86px minmax(0, 1.2fr) minmax(0, 1fr) 110px 90px 96px 94px 24px; }
+  .wo-row .go-text { display: none; }
+}
 @media (max-width: 640px) {
   .block-container { padding: 100px 16px 32px !important; }
   .rt-header .in { flex-wrap: wrap; height: auto; padding: 10px 16px 0; row-gap: 8px; }
