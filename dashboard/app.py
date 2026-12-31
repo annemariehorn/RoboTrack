@@ -111,18 +111,18 @@ def ago(seconds):
 
 
 def share(n, d):
-    """A share as a percentage that never rounds up to 100% unless it is exactly all of them (99.6%, not 100%)."""
+    """A share to one decimal (99.3%), so a row of them reads alike. Only all of them is 100%; 99.96% shows as 99.9%."""
     if not d:
         return "–"
     if n == d:
         return "100%"
-    text = f"{n / d:.0%}"
-    return text if text != "100%" else f"{int(n / d * 1000) / 10:.1f}%"
+    value = round(n / d * 100, 1)
+    return f"{value if value < 100 else int(n / d * 1000) / 10:.1f}%"
 
 
 def confidence(value):
     """A model is never certain: anything that would round to 100% shows as over 99%."""
-    return ">99%" if value >= 0.995 else f"{value:.0%}"
+    return "over 99%" if value >= 0.995 else f"{value:.0%}"
 
 
 def plural(n, word, many=None):
@@ -330,8 +330,9 @@ def tiles(fleet, orders):
     notes = [resumed] if resumed else [] if not earlier.empty else [("Comparison after 5 minutes of data", "")]
     if not earlier.empty and not resumed:
         change = round(temp - earlier.motor_temperature_c.mean(), 1) + 0.0
-        notes.append((f"{abs(change):.1f} °C cooler than 5 min ago", "good") if change < 0 else
-                     (f"{change:.1f} °C warmer than 5 min ago", "warm") if change > 0 else ("Same as 5 min ago", ""))
+        notes.append((f"{abs(change):.1f} °C cooler than 5 min ago", "") if change < 0 else
+                     (f"{change:.1f} °C warmer than 5 min ago", "warm" if change >= 1 else "") if change > 0 else
+                     ("Same as 5 min ago", ""))
     c = kpi("Mean motor temperature", f"{temp:.1f}<span> °C</span>", notes,
             sparkline(history.mean_temperature_c if not history.empty else [], "#86868B", times=minutes))
 
@@ -374,8 +375,16 @@ def att_icon(kind):
             f'stroke="{stroke}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{d}</svg></span>')
 
 
+def check_headline(check):
+    """One short line for a nightly check that did not pass. The full detail sits under the nightly table."""
+    if check["check_name"] == "longest_gap" and check["value"] is not None:
+        return f"a joint went quiet for {span(check['value'])}"
+    return check["detail"] or check["check_name"].replace("_", " ")
+
+
 def attention_rows(fleet, orders, nightly):
-    """What needs a person's attention: open work orders, the latest nightly warnings, recently resolved alerts."""
+    """What needs a person's attention (open work orders, the latest nightly warnings), and, apart from those,
+    work orders resolved in the last 10 minutes."""
     states = {(s["robot_id"], s["joint_id"]): s for s in fleet["model_states"]}
     rows = []
     wo = frame(orders["latest"], times=("opened_at", "closed_at")) if orders and orders["latest"] else pd.DataFrame()
@@ -390,20 +399,21 @@ def attention_rows(fleet, orders, nightly):
         issues = [c for c in nightly["checks"] if c["day"] == day and c["status"] != "pass"]
         if issues:
             failed = any(c["status"] == "fail" for c in issues)
-            first = issues[0]["detail"]
             kind = "failed check" if failed else "warning"
             rows.append(dict(kind="warn", small=f"Nightly checks · {pd.Timestamp(day):%b %-d}",
-                             text=f"{plural(len(issues), kind)}: {first}", pill=("bad" if failed else "warn",
+                             text=f"{plural(len(issues), kind)} · {check_headline(issues[0])}", pill=("bad" if failed else "warn",
                              "Failed" if failed else "Warning"), go="View checks ›", href="#pipeline"))
+    resolved = []
     recent = wo[(wo.status != "open") & (wo.closed_at > t - pd.Timedelta(10, unit="min"))] if not wo.empty else wo
     for o in list(recent.itertuples())[:2]:
         state = states.get((o.robot_id, o.joint_id))
         watching = state is not None and joint_status(state) == "watch"
         cause = cause_label(o.cause) if isinstance(o.cause, str) and o.cause != "none" else "Alert"
-        rows.append(dict(kind="ok", small=f"{joint_label(o.robot_id, o.joint_id)} · WO-{o.number}",
-                         text=f"{cause} resolved at {hms(o.closed_at)}" + (", joint still on watch" if watching else ""),
-                         pill=("ok", "Resolved"), go="View joint ›", robot=o.robot_id, joint=o.joint_id))
-    return rows, (wo[wo.status != "open"].closed_at.max() if not wo.empty and (wo.status != "open").any() else None)
+        resolved.append(dict(kind="ok", small=f"{joint_label(o.robot_id, o.joint_id)} · WO-{o.number}",
+                             text=f"{cause} resolved at {hms(o.closed_at)} UTC" + (", joint still on watch" if watching else ""),
+                             pill=("ok", "Resolved"), go="View joint ›", robot=o.robot_id, joint=o.joint_id))
+    last = wo[wo.status != "open"].closed_at.max() if not wo.empty and (wo.status != "open").any() else None
+    return rows, resolved, last
 
 
 def robot_card(rid, task, readings, states, open_orders):
@@ -451,14 +461,19 @@ def overview():
 
     show('<span id="fleet" class="rt-anchor"></span><div class="head-row"><div><h2 class="h2">Fleet</h2>'
             '<p class="sub">What needs attention, and how each robot is doing.</p></div></div>')
-    rows, last_closed = attention_rows(fleet, orders, nightly)
+    rows, resolved, last_closed = attention_rows(fleet, orders, nightly)
     with st.container(key="att_card"):
         show('<div class="att-title">Needs attention</div>')
         if not rows:
-            closed = f" The last work order closed at {hms(last_closed)}." if last_closed is not None else ""
+            closed = f" The last work order closed at {hms(last_closed)} UTC." if last_closed is not None and not resolved else ""
             show(f'<div class="att-row">{att_icon("ok")}<div class="what"><b>Nothing needs attention</b>'
                     f'<small>All {ALL_JOINTS} joints are reading normally.{closed}</small></div></div>')
+        if resolved:
+            rows = rows + [dict(group="Resolved in the last 10 minutes")] + resolved
         for i, r in enumerate(rows):
+            if "group" in r:
+                show(f'<div class="att-group">{r["group"]}</div>')
+                continue
             pill = f'<span class="pill {r["pill"][0]}">{r["pill"][1]}</span>'
             go_link = (f'<a class="go" href="{r["href"]}">{r["go"]}</a>' if "href" in r else f'<span class="go">{r["go"]}</span>')
             body = (f'<div class="att-row">{att_icon(r["kind"])}<div class="what"><small>{r["small"]}</small>'
@@ -559,7 +574,8 @@ def style(fig, height):
                       showlegend=False, hovermode="x unified",
                       hoverlabel=dict(bgcolor="#1D1D1F", bordercolor="#1D1D1F", font=dict(family=FONT, color="#FFFFFF", size=12)))
     fig.update_xaxes(showgrid=False, zeroline=False, showline=True, linecolor=LINE, tickfont=dict(size=12, color=MUTED),
-                     tickformat="%H:%M", showspikes=True, spikemode="across", spikecolor="rgba(29,29,31,.3)",
+                     tickformat="%H:%M", tickformatstops=[dict(dtickrange=[None, 59_999], value="%H:%M:%S"),
+                                                          dict(dtickrange=[60_000, None], value="%H:%M")], showspikes=True, spikemode="across", spikecolor="rgba(29,29,31,.3)",
                      spikethickness=1, spikedash="solid")
     fig.update_yaxes(showgrid=True, gridcolor=GRID, zeroline=False, tickfont=dict(size=12, color=MUTED), nticks=4)
     return fig
@@ -624,27 +640,28 @@ def signals_figure(readings, results, alert_at):
         vib_note = (f"Flagged since {hms(r.timestamp.iloc[start])}" if start is not None else
                     f"Last flagged at {hms(r.timestamp[flagging].iloc[-1])}" if flagging.any() else
                     "Within the expected range")
-    roll = readings.set_index("timestamp").position_deg.rolling("20s")
-    low, high = roll.min(), roll.max()
-    full = low.index >= low.index[0] + pd.Timedelta(20, unit="s")   # skip the first, partial window
-    low, high = (low[full], high[full]) if full.any() else (low, high)
-    band = gapped(pd.DataFrame({"timestamp": low.index, "low": low.values, "high": high.values}))
-    low, high = band.set_index("timestamp").low, band.set_index("timestamp").high
-    fig.add_scatter(x=low.index, y=low, mode="lines", line=dict(color=TEAL, width=1), name="Lowest", hoverinfo="skip",
-                    row=3, col=1)
-    fig.add_scatter(x=high.index, y=high, mode="lines", line=dict(color=TEAL, width=1), fill="tonexty",
-                    fillcolor="rgba(13,148,136,.16)", name="Range of motion", hoverinfo="skip", row=3, col=1)
-    fig.add_scatter(x=t, y=shown.position_deg, mode="markers", marker=dict(size=0.1, color="rgba(0,0,0,0)"),
-                    name="Position", hovertemplate="%{y:.0f}°", row=3, col=1)
-    pos_note = f"Range of motion · {readings.position_deg.min():.0f}° to {readings.position_deg.max():+.0f}°".replace("-", "−")
+    # Torque swings with the arm's motion from one reading to the next, so the line is its 20-second average;
+    # overload and lost lubrication both push that average up.
+    window = readings.set_index("timestamp").torque_nm.abs().rolling("20s")
+    torque, count = window.mean(), window.count()
+    full = count >= 8   # skip partial windows, at the start and after a gap (10 readings fill one)
+    torque = torque[full] if full.sum() >= 2 else torque
+    avg = gapped(pd.DataFrame({"timestamp": torque.index, "torque": torque.values}))
+    fig.add_scatter(x=avg.timestamp, y=avg.torque, mode="lines", line=dict(color=TEAL, width=2), name="Torque",
+                    hovertemplate="%{y:.1f} N·m", row=3, col=1)
+    first, last = float(torque.iloc[0]), float(torque.iloc[-1])
+    rise = (last - first) / first if first else 0.0
+    # healthy joints drift up to ~8% in a few minutes, so only a 10% change is called out
+    torque_note = (f"Up {rise:.0%} in this window" if rise >= 0.10 else f"Down {-rise:.0%} in this window" if rise <= -0.10
+                   else f"Steady near {last:.1f} N·m") + " · 20-second average"
     style(fig, 640)
     fig.update_layout(margin=dict(l=48, r=12, t=58, b=28))
     mid, half = (temp.max() + temp.min()) / 2, max(1.0, (temp.max() - temp.min()) * 0.6)
     fig.update_yaxes(ticksuffix=" °C", range=[mid - half, mid + half], row=1, col=1)
     fig.update_yaxes(rangemode="tozero", row=2, col=1)
-    fig.update_yaxes(ticksuffix="°", row=3, col=1)
+    fig.update_yaxes(rangemode="tozero", row=3, col=1)
     for i, (title, note) in enumerate((("Motor temperature", temp_note), ("Vibration (RMS), mm/s", vib_note),
-                                       ("Joint position", pos_note)), start=1):
+                                       ("Torque, N·m", torque_note)), start=1):
         top = fig.layout[f"yaxis{'' if i == 1 else i}"].domain[1]
         heading(fig, top + 0.015, title, note)
     if alert_at is not None:
@@ -824,13 +841,16 @@ def robot_body(robot, joint, minutes):
                     "ml_confidence", "alert_active"]].copy()
                 derived["ml_label"] = derived.ml_label.map(
                     lambda c: cause_label(c) if isinstance(c, str) and c != "none" else "No fault" if c == "none" else "–")
+                for flag in ("anomaly", "alert_active"):   # text, not checkboxes that look clickable
+                    derived[flag] = derived[flag].map(lambda v: "Yes" if v is True or v == 1 else "–")
+                derived["ml_confidence"] = (derived.ml_confidence * 100).clip(upper=99.9)
                 st.dataframe(derived, hide_index=True, width="stretch", column_config={
                     "timestamp": st.column_config.DatetimeColumn("Time (UTC)", format="HH:mm:ss"),
                     "vibration_mm_s": st.column_config.NumberColumn("Vibration", format="%.2f"),
                     "expected_vibration": st.column_config.NumberColumn("Expected", format="%.2f"),
                     "anomaly_score": st.column_config.NumberColumn("Score", format="%.1f"),
                     "anomaly": "Anomaly", "ml_label": "Likely cause",
-                    "ml_confidence": st.column_config.NumberColumn("Confidence", format="percent"),
+                    "ml_confidence": st.column_config.NumberColumn("Confidence", format="%.1f%%"),
                     "alert_active": "Alert"})
             st.markdown("**Raw readings** `robot_telemetry`")
             raw = readings.sort_values("timestamp", ascending=False).head(15)[[
@@ -860,10 +880,12 @@ def real_scores(cycles):
             fig.add_bar(x=part.seq, y=part.score, name=name, width=0.72, marker=dict(cornerradius=2, **looks[name]),
                         customdata=part.label, hovertemplate="%{customdata}<br>score %{y:,.0f}<extra>" + name + "</extra>")
     threshold = float(cycles.threshold.iloc[-1])
-    fig.add_hline(y=threshold, line=dict(color=RED, width=1, dash="dash"), annotation_text=f"alarm {threshold:,.0f}",
-                  annotation_position="top right", annotation_font=dict(color=RED, size=12))
+    fig.add_hline(y=threshold, line=dict(color=RED, width=1, dash="dash"))
+    fig.add_annotation(text=f"alarm<br>{threshold:,.0f}", x=1, xref="paper", y=np.log10(threshold), yref="y",   # log axis
+                       xanchor="left", yanchor="middle", xshift=6, showarrow=False, align="left",
+                       font=dict(color=RED, size=12))
     style(fig, 340)
-    fig.update_layout(barmode="overlay", hovermode="closest", showlegend=True, margin=dict(l=48, r=12, t=64, b=70),
+    fig.update_layout(barmode="overlay", hovermode="closest", showlegend=True, margin=dict(l=48, r=52, t=64, b=70),
                       legend=dict(orientation="h", x=0, xanchor="left", y=-0.2, yanchor="top", font=dict(size=12, color=MUTED)))
     fig.update_xaxes(showticklabels=False, showspikes=False, title=dict(text="Older → newer · log scale", font=dict(size=12)))
     low, high = min(cycles.score.min(), threshold), max(cycles.score.max(), threshold)
@@ -992,7 +1014,7 @@ def pipeline():
 <div class="step"><b>Kafka</b><span>4 partitions</span></div><div class="arrow">{ARROW}</div>
 <div class="step consumers"><small>Consumers</small><b style="display: inline">Storage</b> raw readings<br>
 <b style="display: inline">Analytics</b> CUSUM + classifier<br><b style="display: inline">Maintenance</b> work orders</div>
-<div class="arrow">{raw}{ARROW}</div><div class="step"><b>PostgreSQL</b><span>raw · derived · orders</span></div>
+<div class="arrow">{raw + " behind" if pipe and pipe["seconds_to_raw_table"] is not None else raw}{ARROW}</div><div class="step"><b>PostgreSQL</b><span>raw · derived · orders</span></div>
 <div class="arrow">{ARROW}</div><div class="step"><b>This page</b><span>refreshes every few seconds</span></div></div>""")
     left, right = st.columns([1, 2.6])
     show(f'<div class="tile health num"><h3>System health</h3><div class="lead">Judged from how fresh each table\'s data is.'

@@ -28,6 +28,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--teal); outline-
 .num { font-variant-numeric: tabular-nums; }
 
 /* Header: fixed to the top of the window, so it stays visible while scrolling. */
+[data-testid="stElementContainer"]:has(.rt-header) { z-index: 1000; opacity: 1 !important; transition: none !important; }
 .rt-header { position: fixed; top: 0; left: 0; right: 0; z-index: 1000; background: rgba(245,245,247,.82);
   -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
   box-shadow: 0 1px 0 rgba(0,0,0,.06); }
@@ -108,6 +109,9 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--teal); outline-
 .st-key-att_card { background: #fff; border-radius: 24px; gap: 0 !important; overflow: hidden; }
 .att-title { padding: 20px 24px; font-size: 20px; font-weight: 700; }
 .att-row { display: flex; gap: 16px; align-items: center; padding: 16px 24px; border-top: 1px solid var(--line); }
+.att-group { padding: 14px 24px 8px; border-top: 1px solid var(--line); font-size: 13px; font-weight: 600;
+  color: var(--muted); background: #FAFAFC; }
+[data-testid="stElementContainer"]:has(.att-group) + * .att-row { border-top: 0; }
 .att-row .ic { width: 36px; height: 36px; flex: none; border-radius: 50%; display: flex; align-items: center;
   justify-content: center; }
 .att-row .what { flex: 1; min-width: 0; }
@@ -172,9 +176,9 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--teal); outline-
 .causes .totals span { font-size: 14px; color: var(--muted); }
 
 /* Robot detail */
-[data-testid="stLayoutWrapper"]:has(> .st-key-ctl) { position: sticky; top: 56px; z-index: 10; }
-.st-key-ctl { padding: 10px; background: rgba(245,245,247,.88);
-  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border-radius: 16px; flex-direction: row !important;
+[data-testid="stLayoutWrapper"]:has(> .st-key-ctl) { position: sticky; top: 48px; z-index: 10; }
+.st-key-ctl { padding: 10px; background: rgba(245,245,247,.92);
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border-radius: 0 0 16px 16px; flex-direction: row !important;
   flex-wrap: wrap; gap: 12px 20px !important; align-items: center; }
 .st-key-sec_robot { gap: 20px; }
 .st-key-ctl [data-testid="stWidgetLabel"] { display: none; }
