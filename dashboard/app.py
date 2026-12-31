@@ -378,7 +378,7 @@ def att_icon(kind):
 def check_headline(check):
     """One short line for a nightly check that did not pass. The full detail sits under the nightly table."""
     if check["check_name"] == "longest_gap" and check["value"] is not None:
-        return f"a joint went quiet for {span(check['value'])}"
+        return f"a joint went quiet for {span(round(check['value']))}"   # rounded, like the detail under the table
     return check["detail"] or check["check_name"].replace("_", " ")
 
 
