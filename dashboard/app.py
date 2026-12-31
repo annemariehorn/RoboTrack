@@ -323,7 +323,7 @@ def tiles(fleet, orders):
     if orders:
         per_hour = round(orders["opened_last_24h"] / 24)
         b = kpi("Work orders, last 24 h", f"{orders['opened_last_24h']:,}",
-                [(f"{orders['open']} open now · about {per_hour} an hour", "")], hour_bars(orders["opened_per_hour_24h"]))
+                [(f"{orders['open'] or 'none'} open now · about {per_hour} an hour", "")], hour_bars(orders["opened_per_hour_24h"]))
     else:
         b = kpi("Work orders, last 24 h", "–", [("Not available right now", "")], "")
 
@@ -456,7 +456,7 @@ def overview():
         return
     if not fleet["readings"]:
         show(f'<div class="hero-row">{hero()}{placeholder_tiles()}</div>')
-        show(banner("info", "Starting up", "Waiting for the first Kafka events to reach PostgreSQL..."))
+        show(banner("info", "Starting up", "Waiting for the first readings to arrive…"))
         return
     show(f'<div class="hero-row">{hero()}{tiles(fleet, orders)}</div>')
 
@@ -726,12 +726,13 @@ def detail_banner(robot, joint, r, wo):
     """The message above the joint's charts, in each state the analytics can be in."""
     name = f"{robot} {joint}"
     if r.empty:
-        return banner("info", "Waiting", "Waiting for analytics consumer results."), None
+        return banner("info", "Waiting", f"Waiting for the first analysed readings from {name}."), None
     latest = r.iloc[-1]
     if latest.model_count <= WARMUP:
-        return banner("info", "Warming up", f"Model warming up: {int(latest.model_count)}/{WARMUP} observations."), None
+        return banner("info", "Warming up",
+                      f"Learning what normal looks like for {name}: {int(latest.model_count)} of {WARMUP} readings so far."), None
     if not latest.alert_active:
-        return banner("ok", "Normal", f"No current anomaly on {name}."), None
+        return banner("ok", "Normal", f"{name} is reading normally."), None
     vib, ml = bool(latest.anomaly), (latest.ml_smoothed or 0) >= ALERT_ML_PROBABILITY
     if not (vib or ml):
         return banner("info", "Recovering",
@@ -795,7 +796,7 @@ def robot_body(robot, joint, minutes):
     joints = frame(data["joints"])
     readings = frame(data["readings"])
     if joints.empty or readings.empty:
-        show(banner("info", "No data", "No recent readings for this selection."))
+        show(banner("info", "No data", f"No readings from {robot} {joint} in the last {minutes} min."))
         return
     r = frame(data["results"])
     states = {s["joint_id"]: s for s in data["joint_states"]}
@@ -831,7 +832,7 @@ def robot_body(robot, joint, minutes):
 
     show('<div class="group-title">Anomaly detection and diagnosis</div>')
     if r.empty:
-        show(banner("info", "Waiting", "Waiting for analytics consumer results."))
+        show(banner("info", "Waiting", f"Waiting for the first analysed readings from {robot} {joint}."))
     else:
         a, b = st.columns(2)
         with a.container(key="score"):
@@ -926,9 +927,9 @@ def real_robot():
 <div class="of">{data['false_alarms']:,} of {data['normal']:,} normal cycles · offline study: 2.4%</div></div>
 <div class="tile latest" style="padding: 24px"><div style="display: flex; justify-content: space-between; gap: 8px">
 <small>Latest cycle · voraus-AD #{int(last["sample"])}</small><span class="pill {kind}">{outcome}</span></div>
-<div class="label">{escape(last.label)}</div>
+<div class="label">{escape(last.label) if bool(last.anomaly) else "No fault"}</div>
 <p>Score {last.score:,.0f}, alarm at {last.threshold:,.0f}. Furthest from normal: {escape(last.top_summary)}
-({last.top_deviation:+.1f}σ). Cycle {last.duration_s:.1f} s.</p></div></div>""")
+({f"{last.top_deviation:+.1f}".replace("-", "−")}σ). Cycle time {last.duration_s:.1f} s.</p></div></div>""")
     with st.container(key="realscores"):
         chart(real_scores(cycles), "realscores_chart")
 
