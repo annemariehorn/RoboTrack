@@ -217,7 +217,7 @@ class RealCycle(BaseModel):
     label: str = Field(description="What actually happened in the recording: Normal or the fault; never a model input")
     anomaly: bool
     duration_s: float
-    score: float = Field(description="Mahalanobis distance from normal behaviour")
+    score: float = Field(description="Mahalanobis distance from normal behavior")
     threshold: float
     flagged: bool = Field(description="Score above the alarm threshold")
     top_summary: str = Field(description="The summary furthest from normal, e.g. 'J3 drive friction'")

@@ -168,7 +168,7 @@ def quality_checks(db, start, end):
         ("duplicates", grade(t["duplicates"], lambda v: v == 0, lambda v: False), t["duplicates"],
          f"{t['duplicates']:,} readings stored more than once"),
         ("analytics_coverage", grade(analysed_share, lambda v: v >= 0.999, lambda v: v >= 0.99), analysed_share,
-         f"{analysed:,} of {readings:,} readings analysed"),
+         f"{analysed:,} of {readings:,} readings analyzed"),
         ("dead_letters", grade(dead["n"], lambda v: v == 0, lambda v: True), dead["n"],
          f"{dead['n']:,} messages set aside" + (f" ({dead['groups'].replace('robotrack-', '')})" if dead["n"] else "")),
     ]

@@ -626,7 +626,7 @@ def signals_figure(readings, results, alert_at):
                  f"Down {-change:.1f} °C in this window" if change <= -0.3 else f"Steady near {temp.iloc[-1]:.1f} °C")
     fig.add_scatter(x=t, y=shown.motor_temperature_c, mode="lines", line=dict(color=TEAL, width=2),
                     name="Motor temperature", hovertemplate="%{y:.1f} °C", row=1, col=1)
-    vib_note = "No readings analysed yet"
+    vib_note = "No readings analyzed yet"
     if not results.empty:
         r = results
         fig.add_scatter(x=r.timestamp, y=r.expected_vibration, mode="lines", line=dict(color=MUTED, width=1.5, dash="dash"),
@@ -709,7 +709,7 @@ def classifier_figure(r, alert_at):
         last = m.dropna(subset=["ml_smoothed"]).iloc[-1]
         note = (f"Likely {cause_label(last.ml_label).lower()} · {confidence(last.ml_confidence)}"
                 if isinstance(last.ml_label, str) and last.ml_label != "none" and pd.notna(last.ml_confidence)
-                else "No fault pattern recognised")
+                else "No fault pattern recognized")
     fig.add_hline(y=ALERT_ML_PROBABILITY, line=dict(color=RED, width=1.2, dash="dash"),
                   annotation_text=f"alert {ALERT_ML_PROBABILITY:.0%}", annotation_position="bottom left",
                   annotation_font=dict(color=RED, size=12))
@@ -726,7 +726,7 @@ def detail_banner(robot, joint, r, wo):
     """The message above the joint's charts, in each state the analytics can be in."""
     name = f"{robot} {joint}"
     if r.empty:
-        return banner("info", "Waiting", f"Waiting for the first analysed readings from {name}."), None
+        return banner("info", "Waiting", f"Waiting for the first analyzed readings from {name}."), None
     latest = r.iloc[-1]
     if latest.model_count <= WARMUP:
         return banner("info", "Warming up",
@@ -832,7 +832,7 @@ def robot_body(robot, joint, minutes):
 
     show('<div class="group-title">Anomaly detection and diagnosis</div>')
     if r.empty:
-        show(banner("info", "Waiting", f"Waiting for the first analysed readings from {robot} {joint}."))
+        show(banner("info", "Waiting", f"Waiting for the first analyzed readings from {robot} {joint}."))
     else:
         a, b = st.columns(2)
         with a.container(key="score"):
