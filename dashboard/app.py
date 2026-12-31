@@ -97,8 +97,8 @@ def span(seconds):
     if seconds < 60:
         return f"{seconds} s"
     if seconds < 3600:
-        return f"{seconds // 60} min {seconds % 60} s"
-    return f"{seconds // 3600} h {seconds % 3600 // 60} min"
+        return f"{seconds // 60} min" + (f" {seconds % 60} s" if seconds % 60 else "")
+    return f"{seconds // 3600} h" + (f" {seconds % 3600 // 60} min" if seconds % 3600 // 60 else "")
 
 
 def ago(seconds):
@@ -378,7 +378,7 @@ def att_icon(kind):
 def check_headline(check):
     """One short line for a nightly check that did not pass. The full detail sits under the nightly table."""
     if check["check_name"] == "longest_gap" and check["value"] is not None:
-        return f"a joint went quiet for {span(round(check['value']))}"   # rounded, like the detail under the table
+        return f"a joint went quiet for {check['value']:,.0f} s"   # in seconds, like the detail under the table
     return check["detail"] or check["check_name"].replace("_", " ")
 
 
