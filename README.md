@@ -3,9 +3,9 @@
 
 **Live dashboard:** https://robotrack.annemariehorn.com · **Public API:** https://robotrack.annemariehorn.com/api/docs
 
-![A lubrication-loss work order opens on ROBOT-04's elbow; clicking it shows the joint, where the vibration model's score stays flat while the fault classifier crosses its alert threshold](docs/demo.gif)
+![The RoboTrack dashboard: a lubrication-loss work order is open on ROBOT-04's elbow; clicking it opens the joint in Robot detail, where vibration stays within its expected range and the anomaly score stays flat while the fault classifier crosses its alert line](docs/demo.gif)
 
-*Lubrication loss on ROBOT-04's elbow: the vibration model's score stays flat, the classifier catches it, and a work order names the cause.*
+*Lubrication loss on ROBOT-04's elbow: the work order names the cause, the vibration model's score stays flat, and the fault classifier catches it.*
 
 ## Executive summary
 
@@ -13,7 +13,7 @@
 
 **What RoboTrack does.** It monitors 24 joints on four simulated six-axis robots, reading each one every two seconds. The readings stream through Apache Kafka to independent services. One stores them. Another scores them with two detectors: a load-adjusted vibration forecast with a cumulative score, and a machine-learning classifier that recognizes four fault types. A third opens maintenance work orders naming the likely cause and the action to take. Recorded data from a real robot arm also streams through the pipeline as a fifth, clearly labeled robot. A public read-only API and a live dashboard show the fleet, the work orders and any joint in detail.
 
-**Results.** On a 24-hour held-out simulation, 262 of 264 faults opened a work order, 261 of them with the right cause, a median of 12 seconds after the fault began, with 5 false work orders a day. The live system matched this on its first full day after a fix found by its own nightly checks: 270 of 272 faults caught, all with the right cause, 12 seconds median. In an [offline study on real robot data](docs/real-robot-data.md) (voraus-AD), the same approach, re-baselined with confirmed-normal cycles, caught 69% of faulty cycles at a 2.4% false-alarm rate (AUROC 0.957).
+**Results.** On a 24-hour held-out simulation, 262 of 264 faults opened a work order, 261 of them with the right cause, a median of 12 seconds after the fault began, with 5 false work orders a day. The live system holds up day after day: over December 24–30 its nightly checks counted 1,934 of 1,939 faults caught, the right cause 98.9–100% of the time each day, a median of 10–14 seconds to detect and 1–4 false work orders a day. In an [offline study on real robot data](docs/real-robot-data.md) (voraus-AD), the same approach, re-baselined with confirmed-normal cycles, caught 69% of faulty cycles at a 2.4% false-alarm rate (AUROC 0.957).
 
 **How it's built.** Kafka (four topics), PostgreSQL 16, scikit-learn, FastAPI, Streamlit and Prefect, all in one Docker Compose file. GitHub Actions runs the unit tests and the whole stack on x86 and ARM before anything deploys. A single-core, 4 GB Oracle Cloud server pulls each tested commit and serves the site over HTTPS through Caddy. A nightly Prefect flow scores the live system and checks the day's data.
 
@@ -227,7 +227,7 @@ The Streamlit application reads everything through the [API](#read-only-api) and
 
 - A header that stays at the top of the window, with links to each section, the joint being inspected, an alert label while any work order is open, and a *Live*, *Stale* or *Offline* status.
 - The headline results of the 24-hour held-out test beside four live tiles: joints on alert, work orders in the last 24 hours (with a bar per hour), mean motor temperature and fleet power, each with its change over 5 minutes and a 30-minute trend.
-- **Fleet**: what needs attention (open work orders, the latest nightly warnings, alerts resolved in the last 10 minutes) and a card per robot with one status dot per joint. Normal is a filled dot, *watch* a ring (either detector past half its alert level), and an open alert a dot inside a ring, so status never depends on color alone. Clicking a row or card opens that robot and joint in Robot detail.
+- **Fleet**: what needs attention (open work orders, the latest nightly warnings, and work orders closed in the last 10 minutes, resolved or interrupted) and a card per robot with one status dot per joint. Normal is a filled dot, *watch* a ring (either detector past half its alert level), and an open alert a dot inside a ring, so status never depends on color alone. Clicking a row or card opens that robot and joint in Robot detail.
 - **Maintenance**: the newest work orders, each with its cause, confidence, duration and whether the cause was right against the simulator's ground truth, and the last 7 days by cause.
 - **Robot detail**: robot and time-window selectors, a banner for the joint's state (alert, recovering, normal, warming up or waiting), a **live robot view**, the joint's signals and both detectors. The robot view is a custom Streamlit component written in TypeScript ([dashboard/robot_view](dashboard/robot_view)): the arm is posed from its latest joint angles and animates between readings, and the list beside it shows every joint's temperature, mean torque and anomaly score. Clicking a joint on either selects it. The charts show motor temperature, vibration against the forecast (red while flagged), torque as a 20-second average, the cumulative anomaly score against its alarm level and the classifier's smoothed fault probability against its alert level, with a line marking when the alert opened. Expandable tables hold the latest derived results and raw readings.
 - **Real robot**: the [live replay](#real-robot-data) of recorded cycles from a real robot arm: faults caught and false alarms over 24 hours, the latest cycle, and the last 40 cycles' scores against the alarm threshold.
@@ -411,7 +411,8 @@ robotrack/models/        Trained fault classifier
 database/init.sql        Typed PostgreSQL schema and indexes
 dashboard/app.py         Streamlit application (styles in dashboard/style.css)
 dashboard/robot_view/    Live robot view: TypeScript Streamlit component
-dashboard/static/        Robot image (served by Streamlit)
+dashboard/static/        Robot image and link-preview image (served by Streamlit)
+dashboard/brand.py       Logo and wordmark (licensed, see Credits)
 scripts/train_classifier.py  Train the fault classifier
 scripts/evaluate.py      Reproducible evaluation on held-out seeds
 scripts/fault_signatures.py  Fault signatures and feature importance for the engineering notes
@@ -430,6 +431,12 @@ docs/                    Engineering notes, real robot study, scale test, deploy
 ## Outcome and limitations
 
 RoboTrack demonstrates a full event-driven path from simulated industrial joint readings, and recorded data from a real robot arm, to a public read-only API and monitoring interface, incorporating persisted real-time metrics, sequential anomaly detection, a machine-learning fault classifier and automatically maintained work orders. It runs continuously on a public HTTPS server with bounded storage, automatic deployment of tested commits, and a nightly Prefect flow that scores the live system against ground truth. It is still a small-scale single-broker system, not a high-availability architecture: one server failure takes the dashboard offline until it restarts.
+
+## Credits and licenses
+
+- **Logo.** The RoboTrack logo is based on a design licensed from [Vecteezy](https://www.vecteezy.com) under a Pro license. It is not available for reuse.
+- **Font.** [Manrope](https://github.com/sharanda/manrope), SIL Open Font License ([dashboard/assets/Manrope-OFL.txt](dashboard/assets/Manrope-OFL.txt)).
+- **Real robot data.** [voraus-AD](https://github.com/vorausrobotik/voraus-ad-dataset) (Brockmann, Rudolph, Rosenhahn and Wandt, 2024), CC BY-NC-SA 4.0. It is downloaded when needed and never stored in this repository.
 
 ## Next steps
 

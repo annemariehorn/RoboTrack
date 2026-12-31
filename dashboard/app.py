@@ -437,7 +437,8 @@ def robot_card(rid, task, readings, states, open_orders):
     dots = "".join(f'<span class="dot {DOT[s]}" title="{j} {JOINT_NAMES[j]}: {s}"></span>' for j, s in zip(JOINTS, joints))
     temps = [r["motor_temperature_c"] for (rr, _), r in readings.items() if rr == rid]
     power = sum(r["power_w"] for (rr, _), r in readings.items() if rr == rid)
-    meta = f"Max motor temp {max(temps):.1f} °C · power {power:.0f} W" if temps else "No recent readings"
+    nb = "\u00a0"   # keep each number with its unit on narrow cards
+    meta = (f"Max motor temp {max(temps):.1f}{nb}°C · power{nb}{power:.0f}{nb}W" if temps else "No recent readings")
     if "alert" in joints:
         n = open_orders.get(rid) or joints.count("alert")
         status = f'<b style="color: {RED}">{plural(n, "work order")} open</b>'
