@@ -93,12 +93,13 @@ def hms(ts):
 
 
 def span(seconds):
-    seconds = int(seconds)
+    """A duration like 1 min 13 s, with no-break spaces so a narrow screen never splits a number from its unit."""
+    seconds, nb = int(seconds), "\u00a0"
     if seconds < 60:
-        return f"{seconds} s"
+        return f"{seconds}{nb}s"
     if seconds < 3600:
-        return f"{seconds // 60} min" + (f" {seconds % 60} s" if seconds % 60 else "")
-    return f"{seconds // 3600} h" + (f" {seconds % 3600 // 60} min" if seconds % 3600 // 60 else "")
+        return f"{seconds // 60}{nb}min" + (f" {seconds % 60}{nb}s" if seconds % 60 else "")
+    return f"{seconds // 3600}{nb}h" + (f" {seconds % 3600 // 60}{nb}min" if seconds % 3600 // 60 else "")
 
 
 def ago(seconds):

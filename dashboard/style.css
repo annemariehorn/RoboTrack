@@ -112,8 +112,8 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--teal); outline-
 .st-key-att_card [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
 .att-title { padding: 20px 24px; font-size: 20px; font-weight: 700; }
 .att-row { display: flex; gap: 16px; align-items: center; padding: 16px 24px; border-top: 1px solid var(--line); }
-.att-group { padding: 14px 24px 8px; border-top: 1px solid var(--line); font-size: 13px; font-weight: 600;
-  color: var(--muted); background: #FAFAFC; }
+.att-group { padding: 18px 24px 2px 76px; border-top: 1px solid var(--line); font-size: 13px; font-weight: 500;
+  color: var(--muted); }
 [data-testid="stElementContainer"]:has(.att-group) + * .att-row { border-top: 0; }
 .att-row .ic { width: 36px; height: 36px; flex: none; border-radius: 50%; display: flex; align-items: center;
   justify-content: center; }
@@ -267,6 +267,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--teal); outline-
   .att-row .what { flex: 1 1 calc(100% - 52px); }
   .att-row .ic { align-self: flex-start; }
   .att-row .pill { margin-left: 48px; }
+  .att-group { padding: 16px 16px 0 64px; }
   [data-testid="stLayoutWrapper"]:has(> .st-key-ctl) { position: static; }
   .st-key-ctl { padding: 0; background: none; }
   .st-key-ctl [role="radiogroup"] button { min-height: 44px; }
