@@ -83,9 +83,9 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--teal); outline-
   padding: 0; }
 .hero p { margin: 0; font-size: 16px; line-height: 1.5; color: #5B6472; }
 .hero .test { font-size: 14px; font-weight: 600; color: var(--muted); margin-top: 8px; }
-.hero .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.hero .stats { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; column-gap: 40px; }
 .hero .stats b { display: block; font-size: 28px; font-weight: 700; color: var(--text); white-space: nowrap; }
-.hero .stats span { display: block; font-size: 14px; color: var(--muted); margin-top: 2px; }
+.hero .stats span { display: block; font-size: 14px; color: var(--muted); margin-top: 2px; white-space: nowrap; }
 .hero-robot { position: relative; flex: 0 0 38%; }
 .hero-robot .glow { position: absolute; left: 6%; right: 2%; top: 8%; bottom: 4%;
   background: radial-gradient(closest-side, rgba(13,148,136,.16), transparent); }
@@ -252,6 +252,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--teal); outline-
   .hero { flex-direction: column; }
   .hero-copy { padding: 24px 20px 8px; }
   .hero h1 { font-size: 30px; }
+  .hero .stats { column-gap: 24px; }
   .hero .stats b { font-size: 20px; }
   .hero-robot { flex: 0 0 150px; }
   .now-label { position: static; grid-column: 1 / -1; margin: 0 0 -10px; }

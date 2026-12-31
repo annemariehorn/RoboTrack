@@ -17,7 +17,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 from plotly.subplots import make_subplots
 
-from brand import favicon, lockup, logo
+from brand import favicon, lockup
 from robotrack.analytics import ALARM_THRESHOLD, ALERT_ML_PROBABILITY, WARMUP
 from robotrack.generator import JOINTS, ROBOTS
 from robotrack.maintenance import label as cause_label
@@ -219,8 +219,8 @@ def hero_stats():
     try:
         r = json.loads((HERE.parent / "docs" / "model-evaluation.json").read_text())["long_run"]
         return [(f"{r['episodes_with_work_order']} / {r['fault_episodes']}", "faults caught"),
-                (f"{r['median_seconds_to_work_order']:.0f} s", "median to work order"),
-                (f"{r['work_orders_with_correct_cause']} / {r['episodes_with_work_order']}", "with the right cause")]
+                (f"{r['median_seconds_to_work_order']:.0f} s", "median delay"),
+                (f"{r['false_work_orders']}", "false alarms")]
     except (OSError, KeyError, TypeError, ValueError):
         return []
 
@@ -233,7 +233,7 @@ def hero():
     test = ('<div class="test">24-hour held-out test<sup>1</sup></div>'
             f'<div class="stats num">{stats}</div>') if stats else ""
     return f"""<div class="hero"><div class="hero-copy">
-<div class="kicker">{logo(30)}Predictive maintenance · simulated four-robot cell</div>
+<div class="kicker">Predictive maintenance · simulated four-robot cell</div>
 <h1>Condition monitoring for a robot fleet.</h1>
 <p>RoboTrack reads all 24 joints every two seconds. When a joint starts to wear, it opens a work order naming the
 robot, the joint and the likely cause.</p>{test}</div>
