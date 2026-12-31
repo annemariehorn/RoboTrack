@@ -57,6 +57,7 @@ class ModelState(BaseModel):
     anomaly_score: float
     model_count: int = Field(description="Readings the joint's models have seen in this run")
     alert_active: bool = Field(description="An alert (and so a work order) is open on this joint")
+    ml_smoothed: float | None = Field(default=None, description="The fault classifier's smoothed fault probability")
 
 
 class OpenOrders(BaseModel):

@@ -44,7 +44,7 @@ def fleet(db):
                            "WHERE timestamp > %s::timestamptz - interval '1 minute'", (latest["reading"],))["n"]
     states = _rows(db, """
         SELECT DISTINCT ON (robot_id, joint_id) robot_id, joint_id, timestamp,
-            anomaly, anomaly_score, model_count, alert_active
+            anomaly, anomaly_score, model_count, alert_active, ml_smoothed
         FROM robot_analytics
         WHERE timestamp >= %s::timestamptz - interval '30 seconds'
         ORDER BY robot_id, joint_id, timestamp DESC""", (latest["result"],))
