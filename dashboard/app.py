@@ -220,7 +220,7 @@ def hero_stats():
     try:
         r = json.loads((HERE.parent / "docs" / "model-evaluation.json").read_text())["long_run"]
         return [(f"{r['episodes_with_work_order']} / {r['fault_episodes']}", "faults caught"),
-                (f"{r['median_seconds_to_work_order']:.0f} s", "median delay"),
+                (f"{r['median_seconds_to_work_order']:.0f} s", "median time to detect"),
                 (f"{r['false_work_orders']}", "false alarms")]
     except (OSError, KeyError, TypeError, ValueError):
         return []
@@ -236,7 +236,7 @@ def hero():
     return f"""<div class="hero"><div class="hero-copy">
 <div class="kicker">Predictive maintenance · simulated four-robot cell</div>
 <h1>Condition monitoring for a robot fleet.</h1>
-<p>RoboTrack reads all 24 joints every two seconds. When a joint starts to wear, it opens a work order naming the
+<p>RoboTrack reads all 24 joints every two seconds. When a joint starts to develop a fault, it opens a work order naming the
 robot, the joint and the likely cause.</p>{test}</div>
 <div class="hero-robot"><div class="glow"></div><div class="shadow"></div>
 <img src="app/static/robot.webp" alt="Six-axis industrial robot arm"></div></div>"""
@@ -313,7 +313,7 @@ def tiles(fleet, orders):
         notes.append(("Comparison after 5 minutes of data", ""))
     else:
         change = alerts - int(history.joints_alerting.iloc[-6])
-        notes.append((f"+{change} in the last 5 min", "bad") if change > 0 else
+        notes.append((f"{change} more than 5 min ago", "bad") if change > 0 else
                      (f"{-change} fewer than 5 min ago", "good") if change < 0 else ("Same as 5 min ago", ""))
     notes.append((f"{plural(watch, 'more joint')} on watch" if watch else "No joints on watch", ""))
     a = kpi("Joints on alert", f"{alerts}<span> / {ALL_JOINTS}</span>", notes,
@@ -529,7 +529,7 @@ def causes_card(orders):
                    f'background: {"#1D1D1F" if i == 0 else MUTED}"></i></span></div>' for i, c in enumerate(causes))
     right = share(orders["correct_7d"], orders["judged_7d"])
     median = span(orders["median_seconds_open_7d"]) if orders["median_seconds_open_7d"] else "–"
-    lead = f"{total:,} work orders, across {plural(len(causes), 'cause')}." if total else "No work orders in the last 7 days."
+    lead = f"{total:,} work orders across {plural(len(causes), 'cause')}." if total else "No work orders in the last 7 days."
     return (f'<div class="tile causes num"><div><h3>Last 7 days</h3><div class="lead">{lead}</div></div>{bars}'
             f'<div class="totals"><div><b>{right}</b><span title="{orders["correct_7d"]:,} of {orders["judged_7d"]:,} judged">right cause</span></div>'
             f'<div><b>{median}</b><span>median time open</span></div></div></div>')
@@ -741,23 +741,29 @@ def detail_banner(robot, joint, r, wo):
     cause = (f"{cause_label(latest.ml_label).lower()} suspected ({confidence(latest.ml_confidence)})"
              if isinstance(latest.ml_label, str) and latest.ml_label != "none" and pd.notna(latest.ml_confidence)
              else "fault detected, cause not yet clear")
-    facts, alert_at = [], None
+    events, alert_at = [], None   # (time, sentence), told in the order they happened
     start = runs(r.anomaly_score >= ALARM_THRESHOLD)
     if start is not None:
-        facts.append(f"The anomaly score crossed its alarm level at {hms(r.timestamp.iloc[start])}")
+        events.append((r.timestamp.iloc[start], f"The anomaly score crossed its alarm level at {hms(r.timestamp.iloc[start])}"))
     ml_start = runs(r.ml_smoothed.fillna(0) >= ALERT_ML_PROBABILITY)
     if ml_start is not None:
-        facts.append(f"the fault classifier passed {ALERT_ML_PROBABILITY:.0%} at {hms(r.timestamp.iloc[ml_start])}")
+        events.append((r.timestamp.iloc[ml_start],
+                       f"The fault classifier passed {ALERT_ML_PROBABILITY:.0%} at {hms(r.timestamp.iloc[ml_start])}"))
     alert_start = runs(r.alert_active)
     if alert_start is not None and alert_start > 0:
         alert_at = r.timestamp.iloc[alert_start]
     if not order.empty:
         opened = order.opened_at.iloc[0]
-        facts.append(f"WO-{order.number.iloc[0]} opened at {hms(opened)}")
+        wo = f"WO-{order.number.iloc[0]}"
+        same = [i for i, (t, _) in enumerate(events) if abs((t - opened).total_seconds()) < 1]
+        if same:
+            t, text = events[same[0]]
+            events[same[0]] = (t, f"{text}, and {wo} opened")
+        else:
+            events.append((opened, f"{wo} opened at {hms(opened)}"))
         alert_at = alert_at if alert_at is not None else (opened if opened >= r.timestamp.iloc[0] else None)
-    detail = ("; ".join(facts[:1]) + (", and " + ", and ".join(facts[1:]) if len(facts) > 1 else "") + ".") if facts else \
+    detail = " ".join(f"{text}." for _, text in sorted(events, key=lambda e: e[0])) if events else \
         "The alert opened before this window; choose a longer window to see how it started."
-    detail = detail[0].upper() + detail[1:]
     return banner("alert", f"Alert open{number}", title=f"{robot} · {joint} {JOINT_NAMES[joint]}: {cause}",
                   detail=detail), alert_at
 
@@ -994,12 +1000,12 @@ def nightly_table(nightly):
 
     rows = [("Faults caught", lambda d: f"{d['caught']:,} / {d['faults']:,}"),
             ("Right cause", lambda d: share(d["cause_correct"], d["caught"])),
-            ("Median to work order",
+            ("Median time to detect",
              lambda d: span(d["median_seconds_to_work_order"]) if d["median_seconds_to_work_order"] is not None else "–"),
-            ("False work orders", falses), ("Data quality", quality)]
+            ("False alarms", falses), ("Data quality", quality)]
     body = "".join(f"<tr><td>{name}</td>{cells(fn)}</tr>" for name, fn in rows)
     latest_warn = [c for c in checks if c["day"] == days[-1]["day"] and c["status"] != "pass"]
-    foot = (f'<div class="foot">{pd.Timestamp(days[-1]["day"]):%b %-d}: '
+    foot = (f'<div class="foot">{pd.Timestamp(days[-1]["day"]):%b %-d} · '
             + "; ".join(escape(c["detail"]) for c in latest_warn) + ".</div>") if latest_warn else ""
     return f'<table class="t num"><tr><th>Check</th>{head}</tr>{body}</table>{foot}'
 
@@ -1020,7 +1026,7 @@ def pipeline():
     left, right = st.columns([1, 2.6])
     show(f'<div class="tile health num"><h3>System health</h3><div class="lead">Judged from how fresh each table\'s data is.'
               f'</div>{health_rows(pipe, real)}</div>', left)
-    show(f'<div class="tile nightly"><h3>Nightly checks</h3><div class="lead">Each night at 00:30 UTC, a flow grades the '
+    show(f'<div class="tile nightly"><h3>Nightly checks</h3><div class="lead">Each night at 00:30 UTC, a scheduled job grades the '
                f'live fleet\'s day of detections and checks its data.</div>{nightly_table(nightly)}</div>', right)
 
 
@@ -1045,15 +1051,15 @@ show('<span id="top" class="rt-anchor"></span>')
 header()
 overview()
 
-section("maintenance", "Maintenance", "Work orders the analytics opened, and whether each named the right cause.")
+section("maintenance", "Maintenance", "Work orders the system opened, and whether each named the right cause.")
 maintenance()
 
 section("robot", "Robot detail", "One joint's live signals and what the detectors make of them. Times in UTC.")
 robot_detail()
 
-section("real", "Real robot", f'The same approach on recorded cycles from a real six-axis arm, replayed at their recorded '
+section("real", "Real robot", f'The same approach, applied to recorded cycles from a real six-axis arm, replayed at their recorded '
         f'pace.<sup>2</sup> It catches fewer faults than in simulation: each cycle is scored on its own, and some fault '
-        f'types, like a lost can, look much like normal cycles. <a href="{STUDY_URL}" target="_blank" rel="noopener">How the '
+        f'types, like the gripper losing the can it carries, look much like normal cycles. <a href="{STUDY_URL}" target="_blank" rel="noopener">How the '
         f'detector works ›</a>', extra=' <span class="pill idle" style="vertical-align: middle; margin-left: 8px">Recorded data</span>')
 real_robot()
 

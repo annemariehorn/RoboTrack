@@ -259,7 +259,8 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--teal); outline-
   .hero { flex-direction: column; }
   .hero-copy { padding: 24px 20px 8px; }
   .hero h1 { font-size: 30px; }
-  .hero .stats { column-gap: 24px; }
+  .hero .stats { column-gap: 20px; }
+  .hero .stats span { white-space: normal; }
   .hero .stats b { font-size: 20px; }
   .hero-robot { flex: 0 0 150px; }
   .now-label { position: static; grid-column: 1 / -1; margin: 0 0 -10px; }
