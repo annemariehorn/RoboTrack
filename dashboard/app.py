@@ -94,7 +94,7 @@ def hms(ts):
 
 def span(seconds):
     seconds = int(seconds)
-    if seconds < 90:
+    if seconds < 60:
         return f"{seconds} s"
     if seconds < 3600:
         return f"{seconds // 60} min {seconds % 60} s"
@@ -108,6 +108,16 @@ def ago(seconds):
     if seconds < 90:
         return f"{seconds:.0f} s ago"
     return f"{seconds // 60:.0f} min ago" if seconds < 5400 else f"{seconds // 3600:.0f} h ago"
+
+
+def share(n, d):
+    """A share as a percentage that never rounds up to 100% unless it is exactly all of them (99.6%, not 100%)."""
+    if not d:
+        return "–"
+    if n == d:
+        return "100%"
+    text = f"{n / d:.0%}"
+    return text if text != "100%" else f"{int(n / d * 1000) / 10:.1f}%"
 
 
 def confidence(value):
@@ -231,22 +241,41 @@ robot, the joint and the likely cause.</p>{test}</div>
 <img src="app/static/robot.webp" alt="Six-axis industrial robot arm"></div></div>"""
 
 
-def sparkline(values, color, step=False):
-    values = [float(v) for v in values if v is not None and not pd.isna(v)]
-    if len(values) < 2:
+def sparkline(values, color, step=False, times=None):
+    """A small trend line. With times, it breaks wherever more than 90 s of readings are missing."""
+    points = [(i, float(v)) for i, v in enumerate(values) if v is not None and not pd.isna(v)]
+    if len(points) < 2:
         return '<svg viewBox="0 0 200 36" aria-hidden="true"></svg>'
-    low, high = min(values), max(values)
+    ys_all = [v for _, v in points]
+    low, high = min(ys_all), max(ys_all)
     pad = (high - low) * 0.1 or 1.0
     low, high = low - pad, high + pad
-    xs = np.linspace(0, 200, len(values))
-    ys = [33 - (v - low) / (high - low) * 30 for v in values]
-    points = []
-    for i, (x, y) in enumerate(zip(xs, ys)):
-        if step and i:
-            points.append(f"{x:.1f},{ys[i - 1]:.1f}")
-        points.append(f"{x:.1f},{y:.1f}")
-    return (f'<svg viewBox="0 0 200 36" preserveAspectRatio="none" aria-hidden="true"><polyline points="{" ".join(points)}" '
-            f'fill="none" stroke="{color}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>')
+    n = len(values)
+    times = list(times) if times is not None else None
+    segments, current = [], []
+    for k, (i, v) in enumerate(points):
+        if current and times is not None and i < len(times) and points[k - 1][0] < len(times) and \
+                (times[i] - times[points[k - 1][0]]).total_seconds() > 90:
+            segments.append(current)
+            current = []
+        x, y = 200 * i / (n - 1), 33 - (v - low) / (high - low) * 30
+        if step and current:
+            current.append(f"{x:.1f},{current[-1].split(',')[1]}")
+        current.append(f"{x:.1f},{y:.1f}")
+    segments.append(current)
+    lines = "".join(f'<polyline points="{" ".join(s)}" fill="none" stroke="{color}" stroke-width="2" '
+                    f'vector-effect="non-scaling-stroke" stroke-linejoin="round"/>' for s in segments if len(s) > 1)
+    return f'<svg viewBox="0 0 200 36" preserveAspectRatio="none" aria-hidden="true">{lines}</svg>'
+
+
+def resumed_at(history):
+    """When readings came back after a pause in the last 6 minutes (a restart), or None."""
+    if len(history) < 2:
+        return None
+    gaps = history.minute.diff().dt.total_seconds() > 90
+    recent = history.minute >= history.minute.iloc[-1] - pd.Timedelta(6, unit="min")
+    hits = history.minute[gaps & recent]
+    return hits.iloc[-1] if not hits.empty else None
 
 
 def hour_bars(counts):
@@ -273,14 +302,22 @@ def tiles(fleet, orders):
     alerts = int(recent.alert_active.sum()) if not recent.empty else 0
     watch = sum(joint_status(s) == "watch" for s in recent.to_dict("records")) if not recent.empty else 0
 
+    restart = resumed_at(history)
+    resumed = (f"Readings resumed at {restart:%H:%M} UTC", "") if restart is not None else None
+    minutes = history.minute if not history.empty else None
     notes = []
-    if len(history) >= 6:
+    if resumed:
+        notes.append(resumed)
+    elif len(history) < 6:
+        notes.append(("Comparison after 5 minutes of data", ""))
+    else:
         change = alerts - int(history.joints_alerting.iloc[-6])
         notes.append((f"+{change} in the last 5 min", "bad") if change > 0 else
                      (f"{-change} fewer than 5 min ago", "good") if change < 0 else ("Same as 5 min ago", ""))
     notes.append((f"{plural(watch, 'more joint')} on watch" if watch else "No joints on watch", ""))
     a = kpi("Joints on alert", f"{alerts}<span> / {ALL_JOINTS}</span>", notes,
-            sparkline(list(history.joints_alerting) + [alerts] if not history.empty else [], RED if alerts else GREY, True))
+            sparkline(list(history.joints_alerting) + [alerts] if not history.empty else [], RED if alerts else GREY, True,
+                      list(minutes) + [minutes.iloc[-1]] if minutes is not None else None))
 
     if orders:
         per_hour = round(orders["opened_last_24h"] / 24)
@@ -290,22 +327,22 @@ def tiles(fleet, orders):
         b = kpi("Work orders, last 24 h", "–", [("Not available right now", "")], "")
 
     temp = readings.motor_temperature_c.mean()
-    notes = []
-    if not earlier.empty:
+    notes = [resumed] if resumed else [] if not earlier.empty else [("Comparison after 5 minutes of data", "")]
+    if not earlier.empty and not resumed:
         change = round(temp - earlier.motor_temperature_c.mean(), 1) + 0.0
         notes.append((f"{abs(change):.1f} °C cooler than 5 min ago", "good") if change < 0 else
                      (f"{change:.1f} °C warmer than 5 min ago", "warm") if change > 0 else ("Same as 5 min ago", ""))
     c = kpi("Mean motor temperature", f"{temp:.1f}<span> °C</span>", notes,
-            sparkline(history.mean_temperature_c if not history.empty else [], "#86868B"))
+            sparkline(history.mean_temperature_c if not history.empty else [], "#86868B", times=minutes))
 
     power = readings.power_w.sum()
-    notes = []
-    if not earlier.empty and earlier.power_w.sum():
+    notes = [resumed] if resumed else [] if not earlier.empty else [("Comparison after 5 minutes of data", "")]
+    if not earlier.empty and earlier.power_w.sum() and not resumed:
         change = round((power - earlier.power_w.sum()) / earlier.power_w.sum() * 100, 1) + 0.0
         notes.append((f"{abs(change):.1f}% {'lower' if change < 0 else 'higher'} than 5 min ago", "") if change else
                      ("Same as 5 min ago", ""))
     d = kpi("Fleet power", f"{power:,.0f}<span> W</span>", notes,
-            sparkline(history.power_w if not history.empty else [], "#86868B"))
+            sparkline(history.power_w if not history.empty else [], "#86868B", times=minutes))
     return f'<div class="tiles"><div class="now-label">Right now</div>{a}{b}{c}{d}</div>'
 
 
@@ -474,7 +511,7 @@ def causes_card(orders):
     bars = "".join(f'<div class="c"><div><span>{cause_label(c["cause"]) if c["cause"] != "unknown" else "Not yet assessed"}</span>'
                    f'<b>{c["work_orders"]:,}</b></div><span class="bar"><i style="width: {c["work_orders"] / top:.1%}; '
                    f'background: {"#1D1D1F" if i == 0 else MUTED}"></i></span></div>' for i, c in enumerate(causes))
-    right = f'{orders["correct_7d"] / orders["judged_7d"]:.0%}' if orders["judged_7d"] else "–"
+    right = share(orders["correct_7d"], orders["judged_7d"])
     median = span(orders["median_seconds_open_7d"]) if orders["median_seconds_open_7d"] else "–"
     lead = f"{total:,} work orders, across {plural(len(causes), 'cause')}." if total else "No work orders in the last 7 days."
     return (f'<div class="tile causes num"><div><h3>Last 7 days</h3><div class="lead">{lead}</div></div>{bars}'
@@ -509,7 +546,7 @@ def maintenance():
                                     o.robot_id, o.joint_id)
                 if len(wo) > SHOWN_ORDERS:
                     with st.container(key="more_orders"):
-                        st.button("Show fewer ›" if expanded else f"Show {len(wo) - SHOWN_ORDERS} more ›", key="more_btn",
+                        st.button("Show fewer" if expanded else f"Show {len(wo) - SHOWN_ORDERS} more ›", key="more_btn",
                                   on_click=lambda: st.session_state.update(orders_expanded=not expanded))
     with right:
         show(causes_card(orders))
@@ -707,8 +744,26 @@ def detail_banner(robot, joint, r, wo):
                   detail=detail), alert_at
 
 
+def robot_changed():
+    """A robot chosen with the buttons shows its open alert, or J1."""
+    st.session_state.f_joint = default_joint(st.session_state.f_robot)
+
+
 @st.fragment(run_every=5)
-def robot_detail(robot, joint, minutes):
+def robot_detail():
+    """Selectors, banner, robot view and charts. The selectors live inside this fragment, so a click reruns only
+    this section, not the whole page."""
+    with st.container(key="sec_robot"):
+        robot = st.session_state.f_robot
+        with st.container(key="ctl", horizontal=True):
+            st.segmented_control("Robot", list(ROBOTS), key="f_robot", label_visibility="collapsed", required=True,
+                                 on_change=robot_changed, format_func=lambda r: r if r == robot else r.removeprefix("ROBOT-"))
+            st.segmented_control("Time window", [2, 5, 10, 30], key="f_minutes", label_visibility="collapsed",
+                                 required=True, format_func=lambda m: f"{m} min")
+        robot_body(st.session_state.f_robot, st.session_state.f_joint, st.session_state.f_minutes)
+
+
+def robot_body(robot, joint, minutes):
     data = fetch(f"/api/robots/{robot}", joint=joint, minutes=minutes)
     if data is None:
         show(banner("alert", "Live data is unavailable", "Robot detail returns as soon as the API answers again."))
@@ -744,8 +799,8 @@ def robot_detail(robot, joint, minutes):
         if clicked and clicked.get("n") != st.session_state.get("robot_view_seen"):
             st.session_state["robot_view_seen"] = clicked.get("n")
             if clicked.get("joint") in JOINTS and clicked["joint"] != joint:
-                st.session_state["pending_joint"] = clicked["joint"]
-                st.rerun(scope="app")
+                st.session_state["f_joint"] = clicked["joint"]
+                st.rerun(scope="fragment")
     with right:
         with st.container(key="signals"):
             chart(signals_figure(readings, r, alert_at), "signals_chart")
@@ -766,7 +821,9 @@ def robot_detail(robot, joint, minutes):
                 st.markdown("**Derived results** `robot_analytics`")
                 derived = r.sort_values("timestamp", ascending=False).head(15)[[
                     "timestamp", "vibration_mm_s", "expected_vibration", "anomaly_score", "anomaly", "ml_label",
-                    "ml_confidence", "alert_active"]]
+                    "ml_confidence", "alert_active"]].copy()
+                derived["ml_label"] = derived.ml_label.map(
+                    lambda c: cause_label(c) if isinstance(c, str) and c != "none" else "No fault" if c == "none" else "–")
                 st.dataframe(derived, hide_index=True, width="stretch", column_config={
                     "timestamp": st.column_config.DatetimeColumn("Time (UTC)", format="HH:mm:ss"),
                     "vibration_mm_s": st.column_config.NumberColumn("Vibration", format="%.2f"),
@@ -839,7 +896,7 @@ def real_robot():
 <div class="tile" style="padding: 24px"><div class="big">{false}</div><div class="what">false alarms, last 24 hours</div>
 <div class="of">{data['false_alarms']:,} of {data['normal']:,} normal cycles · offline study: 2.4%</div></div>
 <div class="tile latest" style="padding: 24px"><div style="display: flex; justify-content: space-between; gap: 8px">
-<small>Latest cycle · #{int(last.seq)}</small><span class="pill {kind}">{outcome}</span></div>
+<small>Latest cycle · voraus-AD #{int(last["sample"])}</small><span class="pill {kind}">{outcome}</span></div>
 <div class="label">{escape(last.label)}</div>
 <p>Score {last.score:,.0f}, alarm at {last.threshold:,.0f}. Furthest from normal: {escape(last.top_summary)}
 ({last.top_deviation:+.1f}σ). Cycle {last.duration_s:.1f} s.</p></div></div>""")
@@ -905,16 +962,16 @@ def nightly_table(nightly):
         if fails:
             return f'<span class="pill bad" title="{escape(notes)}">{len(fails)} failed</span>'
         if warns:
-            return f'<span class="pill warn" title="{escape(notes)}">! {len(warns)} warning{"s" if len(warns) > 1 else ""}</span>'
-        return '<span class="pill ok">✓ Passed</span>'
+            return f'<span class="pill warn" title="{escape(notes)}">{len(warns)} warning{"s" if len(warns) > 1 else ""}</span>'
+        return '<span class="pill ok">Passed</span>'
 
     def falses(d):
         n = d["false_work_orders"]
         return "–" if n is None else (f'<span class="warnv">{n}</span>' if n >= 5 else str(n))
 
     rows = [("Faults caught", lambda d: f"{d['caught']:,} / {d['faults']:,}"),
-            ("Right cause", lambda d: f"{d['cause_correct'] / d['caught']:.0%}" if d["caught"] else "–"),
-            ("Median time to work order",
+            ("Right cause", lambda d: share(d["cause_correct"], d["caught"])),
+            ("Median to work order",
              lambda d: span(d["median_seconds_to_work_order"]) if d["median_seconds_to_work_order"] is not None else "–"),
             ("False work orders", falses), ("Data quality", quality)]
     body = "".join(f"<tr><td>{name}</td>{cells(fn)}</tr>" for name, fn in rows)
@@ -937,7 +994,7 @@ def pipeline():
 <b style="display: inline">Analytics</b> CUSUM + classifier<br><b style="display: inline">Maintenance</b> work orders</div>
 <div class="arrow">{raw}{ARROW}</div><div class="step"><b>PostgreSQL</b><span>raw · derived · orders</span></div>
 <div class="arrow">{ARROW}</div><div class="step"><b>This page</b><span>refreshes every few seconds</span></div></div>""")
-    left, right = st.columns([1, 2.3])
+    left, right = st.columns([1, 2.6])
     show(f'<div class="tile health num"><h3>System health</h3><div class="lead">Judged from how fresh each table\'s data is.'
               f'</div>{health_rows(pipe, real)}</div>', left)
     show(f'<div class="tile nightly"><h3>Nightly checks</h3><div class="lead">Each night at 00:30 UTC, a flow grades the '
@@ -969,31 +1026,7 @@ section("maintenance", "Maintenance", "Work orders the analytics opened, and whe
 maintenance()
 
 section("robot", "Robot detail", "One joint's live signals and what the detectors make of them. Times in UTC.")
-
-
-def robot_changed():
-    """A robot chosen with the buttons shows its open alert, or J1. Clicking the chosen robot again keeps it."""
-    if st.session_state.f_robot is None:
-        st.session_state.f_robot = st.session_state.shown_robot
-    elif st.session_state.f_robot != st.session_state.shown_robot:
-        st.session_state.f_joint = default_joint(st.session_state.f_robot)
-
-
-def window_changed():
-    if st.session_state.f_minutes is None:
-        st.session_state.f_minutes = st.session_state.shown_minutes
-
-
-robot, minutes = st.session_state.f_robot, st.session_state.f_minutes
-st.session_state.shown_robot, st.session_state.shown_minutes = robot, minutes
-section_box = st.container(key="sec_robot")
-with section_box.container(key="ctl", horizontal=True):
-    st.segmented_control("Robot", list(ROBOTS), key="f_robot", label_visibility="collapsed", on_change=robot_changed, required=True,
-                         format_func=lambda r: r if r == robot else r.removeprefix("ROBOT-"))
-    st.segmented_control("Time window", [2, 5, 10, 30], key="f_minutes", label_visibility="collapsed",
-                         required=True, on_change=window_changed, format_func=lambda m: f"{m} min")
-with section_box:
-    robot_detail(robot, st.session_state.f_joint, minutes)
+robot_detail()
 
 section("real", "Real robot", f'The same approach on recorded cycles from a real six-axis arm, replayed at their recorded '
         f'pace.<sup>2</sup> It catches fewer faults than in simulation: each cycle is scored on its own, and some fault '
@@ -1011,5 +1044,8 @@ rel="noopener">voraus-AD</a> (Brockmann et al., 2024), CC BY-NC-SA 4.0.</div>
 <span>Built by Annemarie Horn · <a href="{REPO_URL}" target="_blank" rel="noopener">GitHub</a></span></div></div>""")
 
 if st.session_state.pop("scroll_to", None):
-    components.html("""<script>setTimeout(() => { const t = window.parent.document.getElementById("robot");
-if (t) t.scrollIntoView({behavior: "smooth", block: "start"}); }, 400);</script>""", height=0)
+    # A new marker each time: Streamlit reuses an identical snippet without running its script again.
+    st.session_state["scrolls"] = st.session_state.get("scrolls", 0) + 1
+    components.html(f"""<script>/* {st.session_state.scrolls} */ setTimeout(() => {{
+const t = window.parent.document.getElementById("robot");
+if (t) t.scrollIntoView({{behavior: "smooth", block: "start"}}); }}, 400);</script>""", height=0)

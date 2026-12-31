@@ -96,6 +96,17 @@ def test_grades_and_lag_check():
     assert health.lag_check({"robotrack-storage-v1": per_minute * 20})[1] == "fail"
 
 
+def test_gap_detail_says_when_where_and_why():
+    from datetime import datetime, timezone
+    began = datetime(2026, 12, 29, 0, 30, 41, tzinfo=timezone.utc)
+    stalled = {"gap": 72.0, "began": began, "robot_id": "ROBOT-02", "joint_id": "J3", "restarted": False, "pauses": 1}
+    assert health.gap_detail(stalled) == ("longest silence on any joint: 72 s, from 00:30:41 UTC on ROBOT-02 J3 "
+                                          "(no restart, the stream stalled); 1 pause over 10 s that day")
+    assert "the simulation restarted" in health.gap_detail(stalled | {"restarted": True, "pauses": 3})
+    assert health.gap_detail(stalled | {"gap": 4.0}) == "longest silence on any joint: 4 s"
+    assert health.gap_detail(None) == "longest silence on any joint: 0 s"
+
+
 class FakeDB:
     def __init__(self, done, first):
         self.done, self.first = done, first

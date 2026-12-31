@@ -130,7 +130,8 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--teal); outline-
 [class*="st-key-att_row_"], [class*="st-key-rcard_"], [class*="st-key-wo_row_"] { position: relative; gap: 0 !important; }
 [class*="st-key-att_row_"] [data-testid="stElementContainer"]:has(.stButton),
 [class*="st-key-rcard_"] [data-testid="stElementContainer"]:has(.stButton),
-[class*="st-key-wo_row_"] [data-testid="stElementContainer"]:has(.stButton) { position: absolute; inset: 0; z-index: 2; margin: 0; }
+[class*="st-key-wo_row_"] [data-testid="stElementContainer"]:has(.stButton) { position: absolute; inset: 0; z-index: 2; margin: 0;
+  width: 100% !important; height: 100% !important; max-width: none !important; }
 [class*="st-key-att_row_"] .stButton, [class*="st-key-att_row_"] .stButton button,
 [class*="st-key-rcard_"] .stButton, [class*="st-key-rcard_"] .stButton button,
 [class*="st-key-wo_row_"] .stButton, [class*="st-key-wo_row_"] .stButton button { width: 100%; height: 100%; }
@@ -171,7 +172,8 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--teal); outline-
 .causes .totals span { font-size: 14px; color: var(--muted); }
 
 /* Robot detail */
-.st-key-ctl { position: sticky; top: 56px; z-index: 10; padding: 10px; background: rgba(245,245,247,.88);
+[data-testid="stLayoutWrapper"]:has(> .st-key-ctl) { position: sticky; top: 56px; z-index: 10; }
+.st-key-ctl { padding: 10px; background: rgba(245,245,247,.88);
   -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border-radius: 16px; flex-direction: row !important;
   flex-wrap: wrap; gap: 12px 20px !important; align-items: center; }
 .st-key-sec_robot { gap: 20px; }
@@ -226,9 +228,9 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--teal); outline-
 .health .r .bad { color: var(--red); }
 .nightly { padding: 24px; overflow-x: auto; }
 .t { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; margin-top: 12px; }
-.t th { text-align: left; font-size: 14px; font-weight: 600; color: var(--muted); padding: 12px 8px; border-bottom: 1px solid var(--line2);
+.t th { text-align: left; font-size: 14px; font-weight: 600; color: var(--muted); padding: 12px 6px; border-bottom: 1px solid var(--line2);
   white-space: nowrap; }
-.t td { padding: 12px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.t td { padding: 12px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .t tr:last-child td { border-bottom: 0; }
 .t .warnv { color: var(--amber); font-weight: 600; }
 .nightly .foot { font-size: 12px; color: var(--muted); margin-top: 10px; }
@@ -257,7 +259,8 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--teal); outline-
   .att-row .what { flex: 1 1 calc(100% - 52px); }
   .att-row .ic { align-self: flex-start; }
   .att-row .pill { margin-left: 48px; }
-  .st-key-ctl { position: static; padding: 0; background: none; }
+  [data-testid="stLayoutWrapper"]:has(> .st-key-ctl) { position: static; }
+  .st-key-ctl { padding: 0; background: none; }
   .st-key-ctl [role="radiogroup"] button { min-height: 44px; }
   .wo-row.head { display: none; }
   .wo-row { grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 12px; padding: 14px 8px; }

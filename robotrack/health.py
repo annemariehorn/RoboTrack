@@ -116,6 +116,21 @@ def grade(value, pass_if, warn_if):
     return "pass" if pass_if(value) else "warn" if warn_if(value) else "fail"
 
 
+def gap_detail(longest):
+    """Says when and where the longest pause in readings began, and whether the simulation restarted across it
+    (a deploy or a crashed producer starts a new run) or simply stalled, so a warning can be traced."""
+    if not longest or not longest["gap"]:
+        return "longest silence on any joint: 0 s"
+    gap, began = float(longest["gap"]), longest["began"]
+    text = f"longest silence on any joint: {gap:,.0f} s"
+    if gap <= 10:
+        return text
+    cause = "the simulation restarted" if longest["restarted"] else "no restart, the stream stalled"
+    pauses = longest["pauses"] or 1
+    return (f"{text}, from {began:%H:%M:%S} UTC on {longest['robot_id']} {longest['joint_id']} ({cause}); "
+            f"{pauses} pause{'s' if pauses != 1 else ''} over 10 s that day")
+
+
 def quality_checks(db, start, end):
     """Checks on the data stored between start and end. Each: (name, status, value, detail)."""
     expected = len(ROBOTS) * len(JOINTS) * (end - start).total_seconds() / INTERVAL
@@ -127,12 +142,18 @@ def quality_checks(db, start, end):
     """, (start, end)).fetchone()
     analysed = db.execute("SELECT count(*) AS n FROM robot_analytics WHERE timestamp >= %s AND timestamp < %s",
                           (start, end)).fetchone()["n"]
-    gap = db.execute("""
-        SELECT coalesce(max(gap), 0) AS seconds FROM (
-            SELECT extract(epoch FROM timestamp - lag(timestamp) OVER (PARTITION BY robot_id, joint_id
-                                                                       ORDER BY timestamp)) AS gap
-            FROM robot_telemetry WHERE timestamp >= %s AND timestamp < %s) g
-    """, (start, end)).fetchone()["seconds"]
+    longest = db.execute("""
+        WITH gaps AS (
+            SELECT robot_id, joint_id, lag(timestamp) OVER w AS began,
+                   extract(epoch FROM timestamp - lag(timestamp) OVER w) AS gap,
+                   run_id <> lag(run_id) OVER w AS restarted
+            FROM robot_telemetry WHERE timestamp >= %s AND timestamp < %s
+            WINDOW w AS (PARTITION BY robot_id, joint_id ORDER BY timestamp))
+        SELECT g.gap, g.began, g.robot_id, g.joint_id, g.restarted,
+               (SELECT count(DISTINCT date_trunc('minute', began)) FROM gaps WHERE gap > 10) AS pauses
+        FROM gaps g WHERE g.gap IS NOT NULL ORDER BY g.gap DESC LIMIT 1
+    """, (start, end)).fetchone()
+    gap = float(longest["gap"]) if longest else 0.0
     dead = db.execute("""SELECT count(*) AS n, string_agg(DISTINCT consumer_group, ', ') AS groups
                          FROM dead_letters WHERE failed_at >= %s AND failed_at < %s""", (start, end)).fetchone()
     readings = t["readings"]
@@ -141,8 +162,7 @@ def quality_checks(db, start, end):
     return [
         ("completeness", grade(coverage, lambda v: v >= 0.99, lambda v: v >= 0.9), coverage,
          f"{readings:,} of {expected:,.0f} expected readings stored"),
-        ("longest_gap", grade(float(gap), lambda v: v <= 10, lambda v: v <= 300), float(gap),
-         f"longest silence on any joint: {float(gap):,.0f} s"),
+        ("longest_gap", grade(gap, lambda v: v <= 10, lambda v: v <= 300), gap, gap_detail(longest)),
         ("impossible_values", grade(t["impossible"], lambda v: v == 0, lambda v: False), t["impossible"],
          f"{t['impossible']:,} readings outside physical limits"),
         ("duplicates", grade(t["duplicates"], lambda v: v == 0, lambda v: False), t["duplicates"],
