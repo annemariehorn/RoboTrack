@@ -57,6 +57,19 @@ retire_fixed_seed() {
   fi
 }
 
+# Prints the commit to deploy, given the deployed one and GitHub's newest passing one: never one older than what
+# is running. On Jan 1, 2027, GitHub's list of passing runs put a run from the previous morning first, and the
+# server rebuilt that older version for five minutes before the next check put the current one back. A tested
+# commit that isn't an ancestor of the deployed one (newer, or main was rewritten) still deploys.
+forward_only() {
+  local deployed=$1 tested=$2
+  if [ "$tested" != "$deployed" ] && git merge-base --is-ancestor "$tested" "$deployed" 2>/dev/null; then
+    echo "$deployed"
+  else
+    echo "$tested"
+  fi
+}
+
 # Caddy reads its config only when its container starts, and the container keeps the file it started with even
 # after git replaces it. If the config Caddy is running differs from the repository's, recreate just Caddy;
 # the pipeline keeps running. Checked on every run, so it also catches up after a missed restart.
@@ -77,9 +90,11 @@ main() {
   sync_proxy
   local repo api sha current
   repo=$(git remote get-url origin | sed -E 's#(https://github.com/|git@github.com:)##; s#\.git$##')
-  api="https://api.github.com/repos/$repo/actions/workflows/ci.yml/runs?branch=main&status=success&per_page=1"
-  sha=$(curl -fsS --max-time 20 "$api" | python3 -c \
-    'import json, sys; runs = json.load(sys.stdin)["workflow_runs"]; print(runs[0]["head_sha"] if runs else "")')
+  # The newest of the last few passing runs by creation time, rather than trusting the list's order.
+  api="https://api.github.com/repos/$repo/actions/workflows/ci.yml/runs?branch=main&status=success&per_page=5"
+  sha=$(curl -fsS --max-time 20 "$api" | python3 -c 'import json, sys
+runs = json.load(sys.stdin)["workflow_runs"]
+print(max(runs, key=lambda r: r.get("created_at", ""))["head_sha"] if runs else "")')
   if [ -z "$sha" ]; then
     echo "No passing test run on main yet; nothing to deploy."
     return 0
@@ -97,6 +112,11 @@ main() {
   if ! git merge-base --is-ancestor "$sha" origin/main; then
     echo "Tested commit $sha is not on main; skipping." >&2
     return 1
+  fi
+  if [ "$(forward_only "$current" "$sha")" != "$sha" ]; then
+    echo "GitHub listed $sha, which is older than the deployed $current; keeping $current."
+    [ "${1:-}" = "--force" ] || return 0
+    sha=$current
   fi
   # Restart only what the new commit affects, so the live stream keeps running when possible.
   local changed scope

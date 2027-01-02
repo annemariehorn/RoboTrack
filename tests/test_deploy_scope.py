@@ -164,3 +164,54 @@ def test_a_failed_deploy_is_retried_on_the_next_run(tmp_path):
     builds = (tmp_path / "docker.log").read_text().count("--build")
     assert deploy().stdout == ""                                       # then nothing more to do
     assert (tmp_path / "docker.log").read_text().count("--build") == builds
+
+    # GitHub lists the older v1 first (as on Jan 1, 2027): the server keeps v2 and rebuilds nothing.
+    (bin_dir / "curl").write_text(f'#!/bin/sh\necho \'{{"workflow_runs": [{{"head_sha": "{first}"}}]}}\'\n')
+    stale = deploy()
+    assert stale.returncode == 0, stale.stderr
+    assert f"GitHub listed {first}, which is older than the deployed {second}; keeping {second}." in stale.stdout
+    assert git("rev-parse", "HEAD", cwd=server) == second
+    assert (server / ".git" / "deployed-commit").read_text().strip() == second
+    assert (tmp_path / "docker.log").read_text().count("--build") == builds
+
+
+def run_forward_only(repo, deployed, tested):
+    body = SCRIPT.read_text()
+    start = body.index("forward_only() {")
+    end = body.index("\n}\n", start) + 3
+    return subprocess.run(["bash", "-c", body[start:end] + '\nforward_only "$1" "$2"', "_", deployed, tested],
+                          cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
+
+
+@pytest.fixture
+def history(tmp_path):
+    """A main line old -> deployed -> newer, plus a rewritten commit that shares only old."""
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=tmp_path, capture_output=True, text=True, check=True).stdout.strip()
+    git("init", "-q", "-b", "main")
+    git("config", "user.email", "test@example.com")
+    git("config", "user.name", "Test")
+    commits = {}
+    for name in ("old", "deployed", "newer"):
+        git("commit", "-q", "--allow-empty", "-m", name)
+        commits[name] = git("rev-parse", "HEAD")
+    git("checkout", "-q", "-b", "rewritten", commits["old"])
+    git("commit", "-q", "--allow-empty", "-m", "rewritten")
+    commits["rewritten"] = git("rev-parse", "HEAD")
+    return tmp_path, commits
+
+
+def test_deploy_never_goes_back_to_an_older_commit(history):
+    repo, c = history
+    assert run_forward_only(repo, c["deployed"], c["old"]) == c["deployed"]
+
+
+@pytest.mark.parametrize("tested", ["newer", "deployed", "rewritten"])
+def test_deploy_takes_a_newer_same_or_rewritten_commit(history, tested):
+    repo, c = history
+    assert run_forward_only(repo, c["deployed"], c[tested]) == c[tested]
+
+
+def test_deploy_takes_the_tested_commit_when_the_deployed_one_is_unknown(history):
+    repo, c = history
+    assert run_forward_only(repo, "0" * 40, c["old"]) == c["old"]
